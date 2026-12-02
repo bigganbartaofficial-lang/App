@@ -30,7 +30,9 @@ jobs:
           java-version: 21
 
       - name: Install dependencies
-        run: npm install
+        run: |
+          npm pkg set 'devDependencies.esbuild=^0.27.0'
+          npm install
 
       - name: Install Capacitor
         run: npm install @capacitor/core @capacitor/cli @capacitor/android
