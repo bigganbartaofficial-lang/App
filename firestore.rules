@@ -1,0 +1,758 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'bigganbarta.official@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidLongId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 260 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidSocialLinks(links) {
+      return links is map &&
+        links.keys().hasOnly(['discord', 'twitch', 'youtube', 'x', 'instagram']) &&
+        (!('discord' in links) || (links.discord is string && links.discord.size() <= 120)) &&
+        (!('twitch' in links) || (links.twitch is string && links.twitch.size() <= 200)) &&
+        (!('youtube' in links) || (links.youtube is string && links.youtube.size() <= 200)) &&
+        (!('x' in links) || (links.x is string && links.x.size() <= 200)) &&
+        (!('instagram' in links) || (links.instagram is string && links.instagram.size() <= 200));
+    }
+
+    function isValidHypeBreakdown(hb) {
+      return hb is map &&
+        hb.keys().hasAll(['hype', 'love', 'insane', 'legend', 'savage', 'boost']) &&
+        hb.keys().hasOnly(['hype', 'love', 'insane', 'legend', 'savage', 'boost']) &&
+        hb.hype is int && hb.hype >= 0 &&
+        hb.love is int && hb.love >= 0 &&
+        hb.insane is int && hb.insane >= 0 &&
+        hb.legend is int && hb.legend >= 0 &&
+        hb.savage is int && hb.savage >= 0 &&
+        hb.boost is int && hb.boost >= 0;
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['uid', 'email', 'accountType', 'status', 'dailyHypeCallCount', 'lastHypeCallDate', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'accountType', 'status', 'displayName', 'photoUrl', 'dailyHypeCallCount', 'lastHypeCallDate', 'blockedUserIds', 'notifyFollowers', 'notifyHype', 'notifyMessages', 'notifyRecruitment', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.accountType in ['player', 'manager'] &&
+        data.status in ['active', 'suspended'] &&
+        (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80)) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        data.dailyHypeCallCount is int && data.dailyHypeCallCount >= 0 && data.dailyHypeCallCount <= 100 &&
+        data.lastHypeCallDate is string && data.lastHypeCallDate.size() <= 20 &&
+        (!('blockedUserIds' in data) || isValidStringList(data.blockedUserIds, 100)) &&
+        (!('notifyFollowers' in data) || data.notifyFollowers is bool) &&
+        (!('notifyHype' in data) || data.notifyHype is bool) &&
+        (!('notifyMessages' in data) || data.notifyMessages is bool) &&
+        (!('notifyRecruitment' in data) || data.notifyRecruitment is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() <= 200 &&
+        data.grantedAt is timestamp;
+    }
+
+    function isValidPlayerProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'ign', 'username', 'primaryGame', 'preferredRole', 'competitiveLevel', 'region', 'country', 'availability', 'followersCount', 'postsCount', 'hypeScore', 'profileViews', 'hypeCallsReceived', 'isVerified', 'isSuspended', 'onlineStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'ign', 'username', 'avatarUrl', 'coverUrl', 'primaryGame', 'games', 'uidInGame', 'currentTeamId', 'currentTeamName', 'previousTeams', 'preferredRole', 'competitiveLevel', 'experienceYears', 'availability', 'preferredTeamType', 'achievements', 'tournamentHistory', 'country', 'region', 'bio', 'socialLinks', 'followersCount', 'postsCount', 'hypeScore', 'profileViews', 'hypeCallsReceived', 'isVerified', 'isSuspended', 'onlineStatus', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80 &&
+        data.ign is string && data.ign.size() >= 2 && data.ign.size() <= 40 &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 40 && data.username.matches('^[a-zA-Z0-9_\\.]+$') &&
+        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500)) &&
+        (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 500)) &&
+        data.primaryGame is string && data.primaryGame.size() >= 1 && data.primaryGame.size() <= 60 &&
+        (!('games' in data) || isValidStringList(data.games, 10)) &&
+        (!('uidInGame' in data) || (data.uidInGame is string && data.uidInGame.size() <= 60)) &&
+        (!('currentTeamId' in data) || (data.currentTeamId is string && data.currentTeamId.size() <= 128)) &&
+        (!('currentTeamName' in data) || (data.currentTeamName is string && data.currentTeamName.size() <= 80)) &&
+        (!('previousTeams' in data) || isValidStringList(data.previousTeams, 10)) &&
+        data.preferredRole is string && data.preferredRole.size() >= 1 && data.preferredRole.size() <= 40 &&
+        data.competitiveLevel in ['Amateur', 'Semi-Pro', 'Pro', 'Tier-1'] &&
+        (!('experienceYears' in data) || (data.experienceYears is string && data.experienceYears.size() <= 30)) &&
+        data.availability in ['Free Agent', 'Looking for Team', 'In Roster', 'Open to Offers'] &&
+        (!('preferredTeamType' in data) || (data.preferredTeamType is string && data.preferredTeamType.size() <= 40)) &&
+        (!('achievements' in data) || isValidStringList(data.achievements, 15)) &&
+        (!('tournamentHistory' in data) || isValidStringList(data.tournamentHistory, 15)) &&
+        data.country is string && data.country.size() >= 2 && data.country.size() <= 60 &&
+        data.region is string && data.region.size() >= 2 && data.region.size() <= 40 &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 600)) &&
+        (!('socialLinks' in data) || isValidSocialLinks(data.socialLinks)) &&
+        data.followersCount is int && data.followersCount >= 0 &&
+        data.postsCount is int && data.postsCount >= 0 &&
+        data.hypeScore is int && data.hypeScore >= 0 &&
+        data.profileViews is int && data.profileViews >= 0 &&
+        data.hypeCallsReceived is int && data.hypeCallsReceived >= 0 &&
+        data.isVerified is bool &&
+        data.isSuspended is bool &&
+        data.onlineStatus in ['online', 'offline'] &&
+        (!('lastSeenAt' in data) || data.lastSeenAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeamProfile(data) {
+      return data.keys().hasAll(['teamId', 'managerUid', 'managerName', 'teamName', 'teamUsername', 'orgName', 'gameCategory', 'region', 'competitiveLevel', 'isRecruiting', 'followersCount', 'hypeScore', 'hypeCallsReceived', 'isVerified', 'isSuspended', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['teamId', 'managerUid', 'managerName', 'teamName', 'teamUsername', 'orgName', 'logoUrl', 'coverUrl', 'gameCategory', 'description', 'region', 'establishedDate', 'socialLinks', 'achievements', 'tournamentResults', 'isRecruiting', 'requiredRoles', 'competitiveLevel', 'followersCount', 'hypeScore', 'hypeCallsReceived', 'isVerified', 'isSuspended', 'createdAt', 'updatedAt']) &&
+        isValidId(data.teamId) &&
+        isValidId(data.managerUid) &&
+        data.managerName is string && data.managerName.size() >= 2 && data.managerName.size() <= 80 &&
+        data.teamName is string && data.teamName.size() >= 2 && data.teamName.size() <= 80 &&
+        data.teamUsername is string && data.teamUsername.size() >= 2 && data.teamUsername.size() <= 40 && data.teamUsername.matches('^[a-zA-Z0-9_\\.]+$') &&
+        data.orgName is string && data.orgName.size() >= 2 && data.orgName.size() <= 80 &&
+        (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500)) &&
+        (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 500)) &&
+        data.gameCategory is string && data.gameCategory.size() >= 1 && data.gameCategory.size() <= 60 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 800)) &&
+        data.region is string && data.region.size() >= 2 && data.region.size() <= 40 &&
+        (!('establishedDate' in data) || (data.establishedDate is string && data.establishedDate.size() <= 30)) &&
+        (!('socialLinks' in data) || isValidSocialLinks(data.socialLinks)) &&
+        (!('achievements' in data) || isValidStringList(data.achievements, 15)) &&
+        (!('tournamentResults' in data) || isValidStringList(data.tournamentResults, 15)) &&
+        data.isRecruiting is bool &&
+        (!('requiredRoles' in data) || isValidStringList(data.requiredRoles, 8)) &&
+        data.competitiveLevel in ['Amateur', 'Semi-Pro', 'Pro', 'Tier-1'] &&
+        data.followersCount is int && data.followersCount >= 0 &&
+        data.hypeScore is int && data.hypeScore >= 0 &&
+        data.hypeCallsReceived is int && data.hypeCallsReceived >= 0 &&
+        data.isVerified is bool &&
+        data.isSuspended is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeamMember(data) {
+      return data.keys().hasAll(['memberId', 'teamId', 'displayName', 'ign', 'rosterRole', 'addedByUid', 'joinedAt']) &&
+        data.keys().hasOnly(['memberId', 'teamId', 'userId', 'displayName', 'ign', 'avatarUrl', 'rosterRole', 'inGameRole', 'addedByUid', 'joinedAt']) &&
+        isValidId(data.memberId) &&
+        isValidId(data.teamId) &&
+        (!('userId' in data) || (data.userId is string && data.userId.size() <= 128)) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.ign is string && data.ign.size() >= 1 && data.ign.size() <= 40 &&
+        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500)) &&
+        data.rosterRole in ['owner', 'manager', 'main', 'substitute'] &&
+        (!('inGameRole' in data) || (data.inGameRole is string && data.inGameRole.size() <= 40)) &&
+        isValidId(data.addedByUid) &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidPost(data) {
+      return data.keys().hasAll(['postId', 'authorUid', 'authorType', 'authorName', 'authorHandle', 'authorVerified', 'postKind', 'game', 'content', 'mediaType', 'likesCount', 'commentsCount', 'sharesCount', 'hypeBreakdown', 'isRemoved', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['postId', 'authorUid', 'authorType', 'authorName', 'authorHandle', 'authorAvatar', 'authorVerified', 'teamId', 'postKind', 'game', 'title', 'content', 'mediaUrl', 'mediaType', 'recruitmentRole', 'recruitmentRegion', 'likesCount', 'commentsCount', 'sharesCount', 'hypeBreakdown', 'isRemoved', 'createdAt', 'updatedAt']) &&
+        isValidId(data.postId) &&
+        isValidId(data.authorUid) &&
+        data.authorType in ['player', 'team'] &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+        data.authorHandle is string && data.authorHandle.size() >= 1 && data.authorHandle.size() <= 50 &&
+        (!('authorAvatar' in data) || (data.authorAvatar is string && data.authorAvatar.size() <= 500)) &&
+        data.authorVerified is bool &&
+        (!('teamId' in data) || (data.teamId is string && data.teamId.size() <= 128)) &&
+        data.postKind in ['text', 'image', 'video', 'reel', 'highlight', 'recruitment', 'match_result', 'achievement'] &&
+        data.game is string && data.game.size() >= 1 && data.game.size() <= 60 &&
+        (!('title' in data) || (data.title is string && data.title.size() <= 140)) &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 2000 &&
+        (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 500)) &&
+        data.mediaType in ['none', 'image', 'video'] &&
+        (!('recruitmentRole' in data) || (data.recruitmentRole is string && data.recruitmentRole.size() <= 40)) &&
+        (!('recruitmentRegion' in data) || (data.recruitmentRegion is string && data.recruitmentRegion.size() <= 40)) &&
+        data.likesCount is int && data.likesCount >= 0 &&
+        data.commentsCount is int && data.commentsCount >= 0 &&
+        data.sharesCount is int && data.sharesCount >= 0 &&
+        isValidHypeBreakdown(data.hypeBreakdown) &&
+        data.isRemoved is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['commentId', 'postId', 'authorUid', 'authorName', 'authorHandle', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['commentId', 'postId', 'authorUid', 'authorName', 'authorHandle', 'authorAvatar', 'text', 'parentCommentId', 'replyToName', 'createdAt']) &&
+        isValidId(data.commentId) &&
+        isValidId(data.postId) &&
+        isValidId(data.authorUid) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+        data.authorHandle is string && data.authorHandle.size() >= 1 && data.authorHandle.size() <= 50 &&
+        (!('authorAvatar' in data) || (data.authorAvatar is string && data.authorAvatar.size() <= 500)) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 800 &&
+        (!('parentCommentId' in data) || (data.parentCommentId is string && data.parentCommentId.size() <= 128)) &&
+        (!('replyToName' in data) || (data.replyToName is string && data.replyToName.size() <= 80)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReaction(data) {
+      return data.keys().hasAll(['reactionId', 'targetType', 'targetId', 'userId', 'reactionType', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['reactionId', 'targetType', 'targetId', 'userId', 'reactionType', 'createdAt', 'updatedAt']) &&
+        isValidLongId(data.reactionId) &&
+        data.targetType in ['post', 'reel', 'player', 'team'] &&
+        isValidId(data.targetId) &&
+        isValidId(data.userId) &&
+        data.reactionType in ['hype', 'love', 'insane', 'legend', 'savage', 'boost'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFollower(data) {
+      return data.keys().hasAll(['followId', 'followerUid', 'targetType', 'targetId', 'createdAt']) &&
+        data.keys().hasOnly(['followId', 'followerUid', 'targetType', 'targetId', 'createdAt']) &&
+        isValidLongId(data.followId) &&
+        isValidId(data.followerUid) &&
+        data.targetType in ['player', 'team'] &&
+        isValidId(data.targetId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSavedPost(data) {
+      return data.keys().hasAll(['saveId', 'userId', 'postId', 'createdAt']) &&
+        data.keys().hasOnly(['saveId', 'userId', 'postId', 'createdAt']) &&
+        isValidLongId(data.saveId) &&
+        isValidId(data.userId) &&
+        isValidId(data.postId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidHypeCall(data) {
+      return data.keys().hasAll(['callId', 'senderUid', 'senderName', 'targetType', 'targetId', 'targetOwnerUid', 'targetName', 'dayKey', 'seen', 'createdAt']) &&
+        data.keys().hasOnly(['callId', 'senderUid', 'senderName', 'senderAvatar', 'targetType', 'targetId', 'targetOwnerUid', 'targetName', 'message', 'dayKey', 'seen', 'createdAt']) &&
+        isValidId(data.callId) &&
+        isValidId(data.senderUid) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+        (!('senderAvatar' in data) || (data.senderAvatar is string && data.senderAvatar.size() <= 500)) &&
+        data.targetType in ['player', 'team'] &&
+        isValidId(data.targetId) &&
+        isValidId(data.targetOwnerUid) &&
+        data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 80 &&
+        (!('message' in data) || (data.message is string && data.message.size() <= 200)) &&
+        data.dayKey is string && data.dayKey.size() >= 8 && data.dayKey.size() <= 20 &&
+        data.seen is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidRecruitmentItem(data) {
+      return data.keys().hasAll(['itemId', 'kind', 'teamId', 'teamName', 'managerUid', 'playerUid', 'playerName', 'playerIgn', 'role', 'game', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['itemId', 'kind', 'teamId', 'teamName', 'teamLogo', 'managerUid', 'playerUid', 'playerName', 'playerIgn', 'playerAvatar', 'role', 'game', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.itemId) &&
+        data.kind in ['application', 'invitation'] &&
+        isValidId(data.teamId) &&
+        data.teamName is string && data.teamName.size() >= 1 && data.teamName.size() <= 80 &&
+        (!('teamLogo' in data) || (data.teamLogo is string && data.teamLogo.size() <= 500)) &&
+        isValidId(data.managerUid) &&
+        isValidId(data.playerUid) &&
+        data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 80 &&
+        data.playerIgn is string && data.playerIgn.size() >= 1 && data.playerIgn.size() <= 40 &&
+        (!('playerAvatar' in data) || (data.playerAvatar is string && data.playerAvatar.size() <= 500)) &&
+        data.role is string && data.role.size() >= 1 && data.role.size() <= 40 &&
+        data.game is string && data.game.size() >= 1 && data.game.size() <= 60 &&
+        (!('message' in data) || (data.message is string && data.message.size() <= 500)) &&
+        data.status in ['pending', 'accepted', 'rejected', 'withdrawn'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidParticipantMeta(meta) {
+      return meta is map &&
+        meta.keys().hasOnly(['name', 'avatar', 'role']) &&
+        (!('name' in meta) || (meta.name is string && meta.name.size() <= 80)) &&
+        (!('avatar' in meta) || (meta.avatar is string && meta.avatar.size() <= 500)) &&
+        (!('role' in meta) || (meta.role is string && meta.role.size() <= 40));
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll(['convId', 'participantA', 'participantB', 'lastMessageAt', 'unreadForA', 'unreadForB', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['convId', 'participantA', 'participantB', 'participantAMeta', 'participantBMeta', 'lastMessageText', 'lastMessageType', 'lastMessageAt', 'lastSenderUid', 'unreadForA', 'unreadForB', 'typingUid', 'typingAt', 'blockedBy', 'createdAt', 'updatedAt']) &&
+        isValidLongId(data.convId) &&
+        isValidId(data.participantA) &&
+        isValidId(data.participantB) &&
+        data.participantA != data.participantB &&
+        (!('participantAMeta' in data) || isValidParticipantMeta(data.participantAMeta)) &&
+        (!('participantBMeta' in data) || isValidParticipantMeta(data.participantBMeta)) &&
+        (!('lastMessageText' in data) || (data.lastMessageText is string && data.lastMessageText.size() <= 500)) &&
+        (!('lastMessageType' in data) || data.lastMessageType in ['text', 'image', 'video', 'voice']) &&
+        data.lastMessageAt is timestamp &&
+        (!('lastSenderUid' in data) || (data.lastSenderUid is string && data.lastSenderUid.size() <= 128)) &&
+        data.unreadForA is int && data.unreadForA >= 0 &&
+        data.unreadForB is int && data.unreadForB >= 0 &&
+        (!('typingUid' in data) || (data.typingUid is string && data.typingUid.size() <= 128)) &&
+        (!('typingAt' in data) || data.typingAt is timestamp) &&
+        (!('blockedBy' in data) || isValidStringList(data.blockedBy, 2)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['messageId', 'convId', 'participants', 'senderUid', 'mediaType', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['messageId', 'convId', 'participants', 'senderUid', 'text', 'mediaUrl', 'mediaType', 'voiceDurationSec', 'status', 'seenAt', 'createdAt']) &&
+        isValidId(data.messageId) &&
+        isValidLongId(data.convId) &&
+        data.participants is list && data.participants.size() == 2 && data.participants[0] is string && data.participants[1] is string &&
+        isValidId(data.senderUid) &&
+        (!('text' in data) || (data.text is string && data.text.size() <= 2000)) &&
+        (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 500)) &&
+        data.mediaType in ['text', 'image', 'video', 'voice'] &&
+        (!('voiceDurationSec' in data) || (data.voiceDurationSec is int && data.voiceDurationSec >= 0 && data.voiceDurationSec <= 600)) &&
+        data.status in ['sent', 'delivered', 'seen'] &&
+        (!('seenAt' in data) || data.seenAt is timestamp) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['notifId', 'recipientUid', 'actorUid', 'actorName', 'type', 'title', 'body', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['notifId', 'recipientUid', 'actorUid', 'actorName', 'actorAvatar', 'type', 'title', 'body', 'targetType', 'targetId', 'read', 'createdAt']) &&
+        isValidId(data.notifId) &&
+        isValidId(data.recipientUid) &&
+        isValidId(data.actorUid) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80 &&
+        (!('actorAvatar' in data) || (data.actorAvatar is string && data.actorAvatar.size() <= 500)) &&
+        data.type in ['follow', 'reaction', 'hype_call', 'comment', 'reply', 'message', 'team_invite', 'recruitment_apply', 'recruitment_update'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 300 &&
+        (!('targetType' in data) || (data.targetType is string && data.targetType.size() <= 40)) &&
+        (!('targetId' in data) || (data.targetId is string && data.targetId.size() <= 128)) &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll(['reportId', 'reporterUid', 'targetType', 'targetId', 'reason', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['reportId', 'reporterUid', 'targetType', 'targetId', 'reason', 'details', 'status', 'resolvedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.reportId) &&
+        isValidId(data.reporterUid) &&
+        data.targetType in ['post', 'user', 'player', 'team', 'message'] &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 200 &&
+        data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 120 &&
+        (!('details' in data) || (data.details is string && data.details.size() <= 600)) &&
+        data.status in ['open', 'resolved', 'dismissed'] &&
+        (!('resolvedBy' in data) || (data.resolvedBy is string && data.resolvedBy.size() <= 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGameCategory(data) {
+      return data.keys().hasAll(['gameId', 'name', 'shortCode', 'genre', 'active', 'createdAt']) &&
+        data.keys().hasOnly(['gameId', 'name', 'shortCode', 'genre', 'active', 'createdAt']) &&
+        isValidId(data.gameId) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+        data.shortCode is string && data.shortCode.size() >= 2 && data.shortCode.size() <= 16 &&
+        data.genre is string && data.genre.size() >= 2 && data.genre.size() <= 40 &&
+        data.active is bool &&
+        data.createdAt is timestamp;
+    }
+
+    // Connection ping document
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // Users (PII Isolated: owner or admin only)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isVerified() && (resource.data.uid == request.auth.uid || (request.auth.token.email == 'bigganbarta.official@gmail.com' && request.auth.token.email_verified == true));
+      allow create: if isVerified() && isValidId(userId) && isValidUserAccount(incoming()) &&
+        incoming().uid == userId && incoming().uid == request.auth.uid &&
+        incoming().status == 'active' &&
+        incoming().dailyHypeCallCount == 0 &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isValidUserAccount(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().status == existing().status &&
+            incoming().accountType == existing().accountType &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'dailyHypeCallCount', 'lastHypeCallDate', 'blockedUserIds', 'notifyFollowers', 'notifyHype', 'notifyMessages', 'notifyRecruitment', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Admins
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isVerified() && (resource.data.uid == request.auth.uid || (request.auth.token.email == 'bigganbarta.official@gmail.com' && request.auth.token.email_verified == true));
+      allow create, update: if isAdmin() && isValidId(adminId) && isValidAdminRecord(incoming());
+      allow delete: if isAdmin() && isValidId(adminId);
+    }
+
+    // Player Profiles (Public, Zero PII)
+    match /playerProfiles/{playerId} {
+      allow get: if isValidId(playerId) && isSignedIn() && (existing().isSuspended == false || isOwner(playerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.isSuspended == false || resource.data.uid == request.auth.uid || (request.auth.token.email == 'bigganbarta.official@gmail.com' && request.auth.token.email_verified == true));
+      allow create: if isVerified() && isValidId(playerId) && isValidPlayerProfile(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+          isAdmin() || (
+            incoming().uid == playerId &&
+            incoming().uid == request.auth.uid &&
+            incoming().isVerified == false &&
+            incoming().isSuspended == false &&
+            incoming().followersCount == 0 &&
+            incoming().postsCount == 0 &&
+            incoming().hypeScore == 0 &&
+            incoming().profileViews == 0 &&
+            incoming().hypeCallsReceived == 0
+          )
+        );
+      allow update: if isVerified() && isValidId(playerId) && isValidPlayerProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(existing().uid) &&
+            incoming().isVerified == existing().isVerified &&
+            incoming().isSuspended == existing().isSuspended &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'ign', 'username', 'avatarUrl', 'coverUrl', 'primaryGame', 'games', 'uidInGame', 'currentTeamId', 'currentTeamName', 'previousTeams', 'preferredRole', 'competitiveLevel', 'experienceYears', 'availability', 'preferredTeamType', 'achievements', 'tournamentHistory', 'country', 'region', 'bio', 'socialLinks', 'postsCount', 'onlineStatus', 'lastSeenAt', 'updatedAt'])
+          ) ||
+          (
+            incoming().isVerified == existing().isVerified &&
+            incoming().isSuspended == existing().isSuspended &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'hypeScore', 'profileViews', 'hypeCallsReceived', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(playerId);
+    }
+
+    // Team Profiles (Public, Zero PII)
+    match /teamProfiles/{teamId} {
+      allow get: if isValidId(teamId) && isSignedIn() && (existing().isSuspended == false || existing().managerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.isSuspended == false || resource.data.managerUid == request.auth.uid || (request.auth.token.email == 'bigganbarta.official@gmail.com' && request.auth.token.email_verified == true));
+      allow create: if isVerified() && isValidId(teamId) && isValidTeamProfile(incoming()) &&
+        incoming().teamId == teamId &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+          isAdmin() || (
+            incoming().managerUid == request.auth.uid &&
+            incoming().isVerified == false &&
+            incoming().isSuspended == false &&
+            incoming().followersCount == 0 &&
+            incoming().hypeScore == 0 &&
+            incoming().hypeCallsReceived == 0
+          )
+        );
+      allow update: if isVerified() && isValidId(teamId) && isValidTeamProfile(incoming()) &&
+        incoming().teamId == existing().teamId &&
+        incoming().managerUid == existing().managerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(existing().managerUid) &&
+            incoming().isVerified == existing().isVerified &&
+            incoming().isSuspended == existing().isSuspended &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['managerName', 'teamName', 'teamUsername', 'orgName', 'logoUrl', 'coverUrl', 'gameCategory', 'description', 'region', 'establishedDate', 'socialLinks', 'achievements', 'tournamentResults', 'isRecruiting', 'requiredRoles', 'competitiveLevel', 'updatedAt'])
+          ) ||
+          (
+            incoming().isVerified == existing().isVerified &&
+            incoming().isSuspended == existing().isSuspended &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'hypeScore', 'hypeCallsReceived', 'updatedAt'])
+          )
+        );
+      allow delete: if (isAdmin() || isOwner(existing().managerUid)) && isValidId(teamId);
+
+      // Team Roster Subcollection (Master Gate checks parent team manager)
+      match /members/{memberId} {
+        allow get: if isValidId(teamId) && isValidId(memberId) && isSignedIn();
+        allow list: if isSignedIn() && resource.data.teamId == teamId;
+        allow create: if isVerified() && isValidId(teamId) && isValidId(memberId) && isValidTeamMember(incoming()) &&
+          incoming().teamId == teamId &&
+          incoming().memberId == memberId &&
+          incoming().addedByUid == request.auth.uid &&
+          incoming().joinedAt == request.time &&
+          exists(/databases/$(database)/documents/teamProfiles/$(teamId)) &&
+          (isAdmin() || get(/databases/$(database)/documents/teamProfiles/$(teamId)).data.managerUid == request.auth.uid);
+        allow update: if isVerified() && isValidId(teamId) && isValidId(memberId) && isValidTeamMember(incoming()) &&
+          incoming().teamId == existing().teamId &&
+          incoming().memberId == existing().memberId &&
+          incoming().joinedAt == existing().joinedAt &&
+          exists(/databases/$(database)/documents/teamProfiles/$(teamId)) &&
+          (isAdmin() || (
+            get(/databases/$(database)/documents/teamProfiles/$(teamId)).data.managerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'ign', 'avatarUrl', 'rosterRole', 'inGameRole'])
+          ));
+        allow delete: if isVerified() && isValidId(teamId) && isValidId(memberId) &&
+          exists(/databases/$(database)/documents/teamProfiles/$(teamId)) &&
+          (isAdmin() || get(/databases/$(database)/documents/teamProfiles/$(teamId)).data.managerUid == request.auth.uid);
+      }
+    }
+
+    // Social Feed Posts & Reels
+    match /posts/{postId} {
+      allow get: if isValidId(postId) && isSignedIn() && (existing().isRemoved == false || isOwner(existing().authorUid) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.isRemoved == false || resource.data.authorUid == request.auth.uid || (request.auth.token.email == 'bigganbarta.official@gmail.com' && request.auth.token.email_verified == true));
+      allow create: if isVerified() && isValidId(postId) && isValidPost(incoming()) &&
+        incoming().postId == postId &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+          isAdmin() || (
+            incoming().authorUid == request.auth.uid &&
+            incoming().isRemoved == false &&
+            incoming().likesCount == 0 &&
+            incoming().commentsCount == 0 &&
+            incoming().sharesCount == 0
+          )
+        );
+      allow update: if isVerified() && isValidId(postId) && isValidPost(incoming()) &&
+        incoming().postId == existing().postId &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(existing().authorUid) &&
+            incoming().isRemoved == existing().isRemoved &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'mediaUrl', 'mediaType', 'game', 'recruitmentRole', 'recruitmentRegion', 'updatedAt'])
+          ) ||
+          (
+            incoming().isRemoved == existing().isRemoved &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'hypeBreakdown', 'updatedAt'])
+          ) ||
+          (
+            incoming().isRemoved == existing().isRemoved &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt'])
+          ) ||
+          (
+            incoming().isRemoved == existing().isRemoved &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['sharesCount', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerified() && isValidId(postId) && (isOwner(existing().authorUid) || isAdmin());
+
+      // Post Comments & Replies (Master Gate checks parent post exists)
+      match /comments/{commentId} {
+        allow get: if isValidId(postId) && isValidId(commentId) && isSignedIn();
+        allow list: if isSignedIn() && resource.data.postId == postId;
+        allow create: if isVerified() && isValidId(postId) && isValidId(commentId) && isValidComment(incoming()) &&
+          incoming().postId == postId &&
+          incoming().commentId == commentId &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/posts/$(postId));
+        allow delete: if isVerified() && isValidId(postId) && isValidId(commentId) && (isOwner(existing().authorUid) || isAdmin());
+      }
+    }
+
+    // HYPE Reactions
+    match /reactions/{reactionId} {
+      allow get: if isValidLongId(reactionId) && isSignedIn();
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.targetType in ['post', 'reel', 'player', 'team']);
+      allow create: if isVerified() && isValidLongId(reactionId) && isValidReaction(incoming()) &&
+        incoming().reactionId == reactionId &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidLongId(reactionId) && isValidReaction(incoming()) &&
+        incoming().reactionId == existing().reactionId &&
+        incoming().userId == existing().userId &&
+        incoming().targetType == existing().targetType &&
+        incoming().targetId == existing().targetId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isOwner(existing().userId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['reactionType', 'updatedAt']);
+      allow delete: if isVerified() && isValidLongId(reactionId) && isOwner(existing().userId);
+    }
+
+    // Followers
+    match /followers/{followId} {
+      allow get: if isValidLongId(followId) && isSignedIn();
+      allow list: if isSignedIn() && (resource.data.followerUid == request.auth.uid || resource.data.targetType in ['player', 'team']);
+      allow create: if isVerified() && isValidLongId(followId) && isValidFollower(incoming()) &&
+        incoming().followId == followId &&
+        incoming().followerUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow delete: if isVerified() && isValidLongId(followId) && isOwner(existing().followerUid);
+    }
+
+    // Saved Posts
+    match /savedPosts/{saveId} {
+      allow get: if isValidLongId(saveId) && isSignedIn() && isOwner(existing().userId);
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerified() && isValidLongId(saveId) && isValidSavedPost(incoming()) &&
+        incoming().saveId == saveId &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow delete: if isVerified() && isValidLongId(saveId) && isOwner(existing().userId);
+    }
+
+    // Hype Calls (with daily quota enforcement)
+    match /hypeCalls/{callId} {
+      allow get: if isValidId(callId) && isSignedIn() && (isOwner(existing().senderUid) || isOwner(existing().targetOwnerUid) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.targetOwnerUid == request.auth.uid || resource.data.senderUid == request.auth.uid || (request.auth.token.email == 'bigganbarta.official@gmail.com' && request.auth.token.email_verified == true));
+      allow create: if isVerified() && isValidId(callId) && isValidHypeCall(incoming()) &&
+        incoming().callId == callId &&
+        incoming().senderUid == request.auth.uid &&
+        incoming().seen == false &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) && (
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastHypeCallDate != incoming().dayKey ||
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.dailyHypeCallCount < 5
+        );
+      allow update: if isVerified() && isValidId(callId) && isValidHypeCall(incoming()) &&
+        isOwner(existing().targetOwnerUid) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['seen']);
+      allow delete: if isAdmin() && isValidId(callId);
+    }
+
+    // Recruitment Applications & Team Invitations (with Terminal State Locking)
+    match /recruitmentItems/{itemId} {
+      allow get: if isValidId(itemId) && isSignedIn() && (isOwner(existing().playerUid) || isOwner(existing().managerUid) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.playerUid == request.auth.uid || resource.data.managerUid == request.auth.uid || (request.auth.token.email == 'bigganbarta.official@gmail.com' && request.auth.token.email_verified == true));
+      allow create: if isVerified() && isValidId(itemId) && isValidRecruitmentItem(incoming()) &&
+        incoming().itemId == itemId &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/teamProfiles/$(incoming().teamId)) && (
+          (incoming().kind == 'application' && incoming().playerUid == request.auth.uid) ||
+          (incoming().kind == 'invitation' && incoming().managerUid == request.auth.uid)
+        );
+      allow update: if isVerified() && isValidId(itemId) && isValidRecruitmentItem(incoming()) &&
+        incoming().itemId == existing().itemId &&
+        incoming().kind == existing().kind &&
+        incoming().teamId == existing().teamId &&
+        incoming().managerUid == existing().managerUid &&
+        incoming().playerUid == existing().playerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            existing().status == 'pending' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) && (
+              (existing().kind == 'application' && isOwner(existing().managerUid) && incoming().status in ['accepted', 'rejected']) ||
+              (existing().kind == 'application' && isOwner(existing().playerUid) && incoming().status == 'withdrawn') ||
+              (existing().kind == 'invitation' && isOwner(existing().playerUid) && incoming().status in ['accepted', 'rejected']) ||
+              (existing().kind == 'invitation' && isOwner(existing().managerUid) && incoming().status == 'withdrawn')
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    // Real-Time 1-to-1 Chat Conversations
+    match /conversations/{convId} {
+      allow get: if isValidLongId(convId) && isSignedIn() && (isOwner(existing().participantA) || isOwner(existing().participantB));
+      allow list: if isSignedIn() && (resource.data.participantA == request.auth.uid || resource.data.participantB == request.auth.uid);
+      allow create: if isVerified() && isValidLongId(convId) && isValidConversation(incoming()) &&
+        incoming().convId == convId &&
+        (incoming().participantA == request.auth.uid || incoming().participantB == request.auth.uid) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidLongId(convId) && isValidConversation(incoming()) &&
+        (isOwner(existing().participantA) || isOwner(existing().participantB)) &&
+        incoming().convId == existing().convId &&
+        incoming().participantA == existing().participantA &&
+        incoming().participantB == existing().participantB &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['participantAMeta', 'participantBMeta', 'lastMessageText', 'lastMessageType', 'lastMessageAt', 'lastSenderUid', 'unreadForA', 'unreadForB', 'typingUid', 'typingAt', 'blockedBy', 'updatedAt']);
+      allow delete: if isAdmin() && isValidLongId(convId);
+
+      // Real-Time Messages Subcollection (zero-get list query + Master Gate create/update)
+      match /messages/{messageId} {
+        allow get: if isValidLongId(convId) && isValidId(messageId) && isSignedIn() &&
+          request.auth.uid in existing().participants;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
+        allow create: if isVerified() && isValidLongId(convId) && isValidId(messageId) && isValidChatMessage(incoming()) &&
+          incoming().convId == convId &&
+          incoming().messageId == messageId &&
+          incoming().senderUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/conversations/$(convId)) &&
+          (
+            get(/databases/$(database)/documents/conversations/$(convId)).data.participantA == request.auth.uid ||
+            get(/databases/$(database)/documents/conversations/$(convId)).data.participantB == request.auth.uid
+          ) &&
+          incoming().participants[0] == get(/databases/$(database)/documents/conversations/$(convId)).data.participantA &&
+          incoming().participants[1] == get(/databases/$(database)/documents/conversations/$(convId)).data.participantB &&
+          (
+            !('blockedBy' in get(/databases/$(database)/documents/conversations/$(convId)).data) ||
+            get(/databases/$(database)/documents/conversations/$(convId)).data.blockedBy.size() == 0
+          );
+        allow update: if isVerified() && isValidLongId(convId) && isValidId(messageId) && isValidChatMessage(incoming()) &&
+          incoming().convId == existing().convId &&
+          incoming().messageId == existing().messageId &&
+          incoming().senderUid == existing().senderUid &&
+          incoming().participants == existing().participants &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'seenAt']) &&
+          (existing().participants[0] == request.auth.uid || existing().participants[1] == request.auth.uid);
+      }
+    }
+
+    // Notifications
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && isSignedIn() && (isOwner(existing().recipientUid) || isAdmin());
+      allow list: if isSignedIn() && resource.data.recipientUid == request.auth.uid;
+      allow create: if isVerified() && isValidId(notifId) && isValidNotification(incoming()) &&
+        incoming().notifId == notifId &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().read == false &&
+        incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(notifId) && isValidNotification(incoming()) &&
+        isOwner(existing().recipientUid) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isVerified() && isValidId(notifId) && (isOwner(existing().recipientUid) || isAdmin());
+    }
+
+    // Reports (Admin Moderation Only)
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && isAdmin();
+      allow list: if isVerified() && (request.auth.token.email == 'bigganbarta.official@gmail.com' && request.auth.token.email_verified == true);
+      allow create: if isVerified() && isValidId(reportId) && isValidReport(incoming()) &&
+        incoming().reportId == reportId &&
+        incoming().reporterUid == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(reportId) && isValidReport(incoming()) &&
+        existing().status == 'open' &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolvedBy', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    // Game Categories (Admin Managed)
+    match /gameCategories/{gameId} {
+      allow get: if isValidId(gameId) && isSignedIn();
+      allow list: if isSignedIn() && (resource.data.active == true || (request.auth.token.email == 'bigganbarta.official@gmail.com' && request.auth.token.email_verified == true));
+      allow create, update: if isAdmin() && isValidId(gameId) && isValidGameCategory(incoming());
+      allow delete: if isAdmin() && isValidId(gameId);
+    }
+  }
+}

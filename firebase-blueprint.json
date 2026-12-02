@@ -1,0 +1,429 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private user account record storing role, suspension state, hype call daily quota, and notification preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "accountType": { "type": "string", "enum": ["player", "manager"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "dailyHypeCallCount": { "type": "integer" },
+        "lastHypeCallDate": { "type": "string", "maxLength": 20 },
+        "blockedUserIds": { "type": "array" },
+        "notifyFollowers": { "type": "boolean" },
+        "notifyHype": { "type": "boolean" },
+        "notifyMessages": { "type": "boolean" },
+        "notifyRecruitment": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "accountType", "status", "dailyHypeCallCount", "lastHypeCallDate", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Registry of platform administrators.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Public competitive esports player profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "ign": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\.]+$" },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "primaryGame": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "games": { "type": "array" },
+        "uidInGame": { "type": "string", "maxLength": 60 },
+        "currentTeamId": { "type": "string", "maxLength": 128 },
+        "currentTeamName": { "type": "string", "maxLength": 80 },
+        "previousTeams": { "type": "array" },
+        "preferredRole": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "competitiveLevel": { "type": "string", "enum": ["Amateur", "Semi-Pro", "Pro", "Tier-1"] },
+        "experienceYears": { "type": "string", "maxLength": 30 },
+        "availability": { "type": "string", "enum": ["Free Agent", "Looking for Team", "In Roster", "Open to Offers"] },
+        "preferredTeamType": { "type": "string", "maxLength": 40 },
+        "achievements": { "type": "array" },
+        "tournamentHistory": { "type": "array" },
+        "country": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "region": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "bio": { "type": "string", "maxLength": 600 },
+        "socialLinks": { "type": "object" },
+        "followersCount": { "type": "integer" },
+        "postsCount": { "type": "integer" },
+        "hypeScore": { "type": "integer" },
+        "profileViews": { "type": "integer" },
+        "hypeCallsReceived": { "type": "integer" },
+        "isVerified": { "type": "boolean" },
+        "isSuspended": { "type": "boolean" },
+        "onlineStatus": { "type": "string", "enum": ["online", "offline"] },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "ign", "username", "primaryGame", "preferredRole", "competitiveLevel", "region", "country", "availability", "followersCount", "postsCount", "hypeScore", "profileViews", "hypeCallsReceived", "isVerified", "isSuspended", "onlineStatus", "createdAt", "updatedAt"]
+    },
+    "TeamProfile": {
+      "title": "TeamProfile",
+      "description": "Public esports team and organization profile managed by a team manager.",
+      "type": "object",
+      "properties": {
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "managerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "managerName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "teamName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "teamUsername": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\.]+$" },
+        "orgName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "gameCategory": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 800 },
+        "region": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "establishedDate": { "type": "string", "maxLength": 30 },
+        "socialLinks": { "type": "object" },
+        "achievements": { "type": "array" },
+        "tournamentResults": { "type": "array" },
+        "isRecruiting": { "type": "boolean" },
+        "requiredRoles": { "type": "array" },
+        "competitiveLevel": { "type": "string", "enum": ["Amateur", "Semi-Pro", "Pro", "Tier-1"] },
+        "followersCount": { "type": "integer" },
+        "hypeScore": { "type": "integer" },
+        "hypeCallsReceived": { "type": "integer" },
+        "isVerified": { "type": "boolean" },
+        "isSuspended": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teamId", "managerUid", "managerName", "teamName", "teamUsername", "orgName", "gameCategory", "region", "competitiveLevel", "isRecruiting", "followersCount", "hypeScore", "hypeCallsReceived", "isVerified", "isSuspended", "createdAt", "updatedAt"]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "Roster member inside a team profile subcollection.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "ign": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "rosterRole": { "type": "string", "enum": ["owner", "manager", "main", "substitute"] },
+        "inGameRole": { "type": "string", "maxLength": 40 },
+        "addedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "teamId", "displayName", "ign", "rosterRole", "addedByUid", "joinedAt"]
+    },
+    "Post": {
+      "title": "Post",
+      "description": "Social feed post, highlight, reel, recruitment call, or match result.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorType": { "type": "string", "enum": ["player", "team"] },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorHandle": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "authorAvatar": { "type": "string", "maxLength": 500 },
+        "authorVerified": { "type": "boolean" },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "postKind": { "type": "string", "enum": ["text", "image", "video", "reel", "highlight", "recruitment", "match_result", "achievement"] },
+        "game": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "title": { "type": "string", "maxLength": 140 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "mediaUrl": { "type": "string", "maxLength": 500 },
+        "mediaType": { "type": "string", "enum": ["none", "image", "video"] },
+        "recruitmentRole": { "type": "string", "maxLength": 40 },
+        "recruitmentRegion": { "type": "string", "maxLength": 40 },
+        "likesCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "sharesCount": { "type": "integer" },
+        "hypeBreakdown": { "type": "object" },
+        "isRemoved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorUid", "authorType", "authorName", "authorHandle", "authorVerified", "postKind", "game", "content", "mediaType", "likesCount", "commentsCount", "sharesCount", "hypeBreakdown", "isRemoved", "createdAt", "updatedAt"]
+    },
+    "PostComment": {
+      "title": "PostComment",
+      "description": "Comment or reply on a post.",
+      "type": "object",
+      "properties": {
+        "commentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorHandle": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "authorAvatar": { "type": "string", "maxLength": 500 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "parentCommentId": { "type": "string", "maxLength": 128 },
+        "replyToName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["commentId", "postId", "authorUid", "authorName", "authorHandle", "text", "createdAt"]
+    },
+    "Reaction": {
+      "title": "Reaction",
+      "description": "HYPE reaction on a post, reel, player, or team.",
+      "type": "object",
+      "properties": {
+        "reactionId": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetType": { "type": "string", "enum": ["post", "reel", "player", "team"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reactionType": { "type": "string", "enum": ["hype", "love", "insane", "legend", "savage", "boost"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reactionId", "targetType", "targetId", "userId", "reactionType", "createdAt", "updatedAt"]
+    },
+    "Follower": {
+      "title": "Follower",
+      "description": "Follow relationship between a user and a player or team.",
+      "type": "object",
+      "properties": {
+        "followId": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "followerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetType": { "type": "string", "enum": ["player", "team"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["followId", "followerUid", "targetType", "targetId", "createdAt"]
+    },
+    "SavedPost": {
+      "title": "SavedPost",
+      "description": "Bookmarked post saved by a user.",
+      "type": "object",
+      "properties": {
+        "saveId": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["saveId", "userId", "postId", "createdAt"]
+    },
+    "HypeCall": {
+      "title": "HypeCall",
+      "description": "High-priority Hype Call notification sent to a player or team.",
+      "type": "object",
+      "properties": {
+        "callId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "senderAvatar": { "type": "string", "maxLength": 500 },
+        "targetType": { "type": "string", "enum": ["player", "team"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "message": { "type": "string", "maxLength": 200 },
+        "dayKey": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "seen": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["callId", "senderUid", "senderName", "targetType", "targetId", "targetOwnerUid", "targetName", "dayKey", "seen", "createdAt"]
+    },
+    "RecruitmentItem": {
+      "title": "RecruitmentItem",
+      "description": "Player application to a team or Team Manager invitation to a player.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["application", "invitation"] },
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teamName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "teamLogo": { "type": "string", "maxLength": 500 },
+        "managerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "playerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "playerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "playerIgn": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "playerAvatar": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "game": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "message": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected", "withdrawn"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemId", "kind", "teamId", "teamName", "managerUid", "playerUid", "playerName", "playerIgn", "role", "game", "status", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "One-to-one direct messaging conversation thread.",
+      "type": "object",
+      "properties": {
+        "convId": { "type": "string", "minLength": 1, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantA": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "participantB": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "participantAMeta": { "type": "object" },
+        "participantBMeta": { "type": "object" },
+        "lastMessageText": { "type": "string", "maxLength": 500 },
+        "lastMessageType": { "type": "string", "enum": ["text", "image", "video", "voice"] },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "lastSenderUid": { "type": "string", "maxLength": 128 },
+        "unreadForA": { "type": "integer" },
+        "unreadForB": { "type": "integer" },
+        "typingUid": { "type": "string", "maxLength": 128 },
+        "typingAt": { "type": "string", "format": "date-time" },
+        "blockedBy": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["convId", "participantA", "participantB", "lastMessageAt", "unreadForA", "unreadForB", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time direct chat message inside a conversation.",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "convId": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "participants": { "type": "array" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "text": { "type": "string", "maxLength": 2000 },
+        "mediaUrl": { "type": "string", "maxLength": 500 },
+        "mediaType": { "type": "string", "enum": ["text", "image", "video", "voice"] },
+        "voiceDurationSec": { "type": "integer" },
+        "status": { "type": "string", "enum": ["sent", "delivered", "seen"] },
+        "seenAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messageId", "convId", "participants", "senderUid", "mediaType", "status", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User notification entry for social, hype, recruitment, and messaging events.",
+      "type": "object",
+      "properties": {
+        "notifId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "actorAvatar": { "type": "string", "maxLength": 500 },
+        "type": { "type": "string", "enum": ["follow", "reaction", "hype_call", "comment", "reply", "message", "team_invite", "recruitment_apply", "recruitment_update"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "targetType": { "type": "string", "maxLength": 40 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notifId", "recipientUid", "actorUid", "actorName", "type", "title", "body", "read", "createdAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "User-submitted moderation report for posts, profiles, teams, or messages.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetType": { "type": "string", "enum": ["post", "user", "player", "team", "message"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "details": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["open", "resolved", "dismissed"] },
+        "resolvedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reportId", "reporterUid", "targetType", "targetId", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "GameCategory": {
+      "title": "GameCategory",
+      "description": "Supported competitive esports game title managed by administrators.",
+      "type": "object",
+      "properties": {
+        "gameId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "shortCode": { "type": "string", "minLength": 2, "maxLength": 16 },
+        "genre": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["gameId", "name", "shortCode", "genre", "active", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private user account records isolated per user."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role grant documents."
+    },
+    "/playerProfiles/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Public competitive esports player profiles."
+    },
+    "/teamProfiles/{teamId}": {
+      "schema": { "$ref": "#/entities/TeamProfile" },
+      "description": "Public esports team profiles managed by team managers."
+    },
+    "/teamProfiles/{teamId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/TeamMember" },
+      "description": "Subcollection of team roster members."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/Post" },
+      "description": "Social media feed posts, highlights, reels, and recruitment announcements."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PostComment" },
+      "description": "Comments and threaded replies on a post."
+    },
+    "/reactions/{reactionId}": {
+      "schema": { "$ref": "#/entities/Reaction" },
+      "description": "HYPE reactions on posts, reels, players, and teams."
+    },
+    "/followers/{followId}": {
+      "schema": { "$ref": "#/entities/Follower" },
+      "description": "Follow relationships for players and teams."
+    },
+    "/savedPosts/{saveId}": {
+      "schema": { "$ref": "#/entities/SavedPost" },
+      "description": "Posts saved by individual users."
+    },
+    "/hypeCalls/{callId}": {
+      "schema": { "$ref": "#/entities/HypeCall" },
+      "description": "Hype Call alerts with daily anti-spam enforcement."
+    },
+    "/recruitmentItems/{itemId}": {
+      "schema": { "$ref": "#/entities/RecruitmentItem" },
+      "description": "Player applications and team manager recruitment invitations."
+    },
+    "/conversations/{convId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "One-to-one direct chat conversation threads."
+    },
+    "/conversations/{convId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Individual messages inside a one-to-one conversation."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Private user notifications for platform interactions."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Moderation reports visible only to administrators."
+    },
+    "/gameCategories/{gameId}": {
+      "schema": { "$ref": "#/entities/GameCategory" },
+      "description": "Active competitive esports titles managed by admins."
+    }
+  }
+}

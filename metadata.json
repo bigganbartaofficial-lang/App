@@ -1,0 +1,6 @@
+{
+  "name": "STRIKR — Esports Social & Recruitment Network",
+  "description": "Professional esports social networking, player recruitment, team roster management, Hype Calls, and real-time messaging platform.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
