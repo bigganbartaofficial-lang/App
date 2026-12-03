@@ -70,6 +70,7 @@ export interface PlayerProfile {
   achievements?: string[];
   tournamentHistory?: string[];
   country: string;
+  city?: string;
   region: string;
   bio?: string;
   socialLinks?: SocialLinks;
@@ -97,6 +98,8 @@ export interface TeamProfile {
   coverUrl?: string;
   gameCategory: string;
   description?: string;
+  city?: string;
+  country?: string;
   region: string;
   establishedDate?: string;
   socialLinks?: SocialLinks;
@@ -210,10 +213,39 @@ export interface RecruitmentItem {
   updatedAt?: unknown;
 }
 
+export interface Friendship {
+  friendshipId: string;
+  userA: string;
+  userB: string;
+  requesterUid: string;
+  recipientUid: string;
+  requesterName: string;
+  requesterAvatar?: string;
+  recipientName: string;
+  recipientAvatar?: string;
+  targetType: 'player' | 'team';
+  targetId: string;
+  status: 'pending' | 'accepted' | 'declined';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface ParticipantMeta {
   name?: string;
   avatar?: string;
   role?: string;
+}
+
+export interface SharedPostPayload {
+  postId: string;
+  postKind: PostKind;
+  authorName: string;
+  authorAvatar?: string;
+  game: string;
+  title?: string;
+  content: string;
+  mediaUrl?: string;
+  mediaType: 'none' | 'image' | 'video';
 }
 
 export interface Conversation {
@@ -223,7 +255,7 @@ export interface Conversation {
   participantAMeta?: ParticipantMeta;
   participantBMeta?: ParticipantMeta;
   lastMessageText?: string;
-  lastMessageType?: 'text' | 'image' | 'video' | 'voice';
+  lastMessageType?: 'text' | 'image' | 'video' | 'voice' | 'shared_post';
   lastMessageAt?: unknown;
   lastSenderUid?: string;
   unreadForA: number;
@@ -242,8 +274,9 @@ export interface ChatMessage {
   senderUid: string;
   text?: string;
   mediaUrl?: string;
-  mediaType: 'text' | 'image' | 'video' | 'voice';
+  mediaType: 'text' | 'image' | 'video' | 'voice' | 'shared_post';
   voiceDurationSec?: number;
+  sharedPost?: SharedPostPayload;
   status: 'sent' | 'delivered' | 'seen';
   seenAt?: unknown;
   createdAt?: unknown;
@@ -264,7 +297,9 @@ export interface NotificationItem {
     | 'message'
     | 'team_invite'
     | 'recruitment_apply'
-    | 'recruitment_update';
+    | 'recruitment_update'
+    | 'friend_request'
+    | 'friend_accepted';
   title: string;
   body: string;
   targetType?: string;
@@ -302,11 +337,6 @@ export const HYPE_REACTIONS: {
   accent: string;
 }[] = [
   { key: 'hype', emoji: '🔥', label: 'Hype', accent: 'text-amber-400' },
-  { key: 'love', emoji: '❤️', label: 'Love', accent: 'text-rose-400' },
-  { key: 'insane', emoji: '⚡', label: 'Insane', accent: 'text-sky-400' },
-  { key: 'legend', emoji: '👑', label: 'Legend', accent: 'text-yellow-300' },
-  { key: 'savage', emoji: '💀', label: 'Savage', accent: 'text-violet-400' },
-  { key: 'boost', emoji: '🚀', label: 'Boost', accent: 'text-emerald-400' },
 ];
 
 export const EMPTY_HYPE_BREAKDOWN = (): HypeBreakdown => ({

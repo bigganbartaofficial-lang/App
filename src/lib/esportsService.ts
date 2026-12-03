@@ -7,6 +7,7 @@ import {
   limit,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -21,6 +22,7 @@ import {
   CompetitiveLevel,
   Conversation,
   EMPTY_HYPE_BREAKDOWN,
+  Friendship,
   GameCategory,
   HypeBreakdown,
   HypeCall,
@@ -37,6 +39,7 @@ import {
   RecruitmentItem,
   ReportItem,
   RosterRole,
+  SharedPostPayload,
   SocialLinks,
   TeamMember,
   TeamProfile,
@@ -195,6 +198,7 @@ export async function savePlayerProfile(
     achievements?: string[];
     tournamentHistory?: string[];
     country: string;
+    city?: string;
     region: string;
     bio?: string;
     socialLinks?: SocialLinks;
@@ -230,6 +234,7 @@ export async function savePlayerProfile(
       achievements: (input.achievements || []).slice(0, 15).map((a) => a.slice(0, 120)),
       tournamentHistory: (input.tournamentHistory || []).slice(0, 15).map((t) => t.slice(0, 120)),
       country: input.country.trim().slice(0, 60) || 'Global',
+      city: (input.city || '').trim().slice(0, 80),
       region: input.region.trim().slice(0, 40) || 'South Asia',
       bio: (input.bio || '').slice(0, 600),
       socialLinks: cleanLinks,
@@ -256,6 +261,48 @@ export async function savePlayerProfile(
     }
   } catch (err) {
     handleFirestoreError(err, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+  }
+}
+
+export async function updateProfileLocation(opts: {
+  playerUid?: string;
+  teamId?: string;
+  city: string;
+  country?: string;
+  region?: string;
+}): Promise<void> {
+  const cleanCity = opts.city.trim().slice(0, 80);
+  const cleanCountry = opts.country?.trim().slice(0, 60);
+  const cleanRegion = opts.region?.trim().slice(0, 40);
+
+  if (opts.playerUid) {
+    const path = `playerProfiles/${opts.playerUid}`;
+    try {
+      const payload: Record<string, unknown> = {
+        city: cleanCity,
+        updatedAt: serverTimestamp(),
+      };
+      if (cleanCountry && cleanCountry.length >= 2) payload.country = cleanCountry;
+      if (cleanRegion && cleanRegion.length >= 2) payload.region = cleanRegion;
+      await updateDoc(doc(db, 'playerProfiles', opts.playerUid), payload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  }
+
+  if (opts.teamId) {
+    const path = `teamProfiles/${opts.teamId}`;
+    try {
+      const payload: Record<string, unknown> = {
+        city: cleanCity,
+        updatedAt: serverTimestamp(),
+      };
+      if (cleanCountry && cleanCountry.length >= 2) payload.country = cleanCountry;
+      if (cleanRegion && cleanRegion.length >= 2) payload.region = cleanRegion;
+      await updateDoc(doc(db, 'teamProfiles', opts.teamId), payload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
   }
 }
 
@@ -313,6 +360,8 @@ export async function saveTeamProfile(
     coverUrl?: string;
     gameCategory: string;
     description?: string;
+    city?: string;
+    country?: string;
     region: string;
     establishedDate?: string;
     socialLinks?: SocialLinks;
@@ -342,6 +391,8 @@ export async function saveTeamProfile(
       coverUrl: (input.coverUrl || ASSETS.teamCover).slice(0, 500),
       gameCategory: input.gameCategory.slice(0, 60) || 'Valorant',
       description: (input.description || '').slice(0, 800),
+      city: (input.city || '').trim().slice(0, 80),
+      country: (input.country || '').trim().slice(0, 60),
       region: input.region.slice(0, 40) || 'South Asia',
       establishedDate: (input.establishedDate || '2026').slice(0, 30),
       socialLinks: cleanLinks,
@@ -523,6 +574,17 @@ export async function sharePost(postId: string): Promise<void> {
   }
 }
 
+export async function getPostById(postId: string): Promise<Post | null> {
+  try {
+    const snap = await getDoc(doc(db, 'posts', postId));
+    if (!snap.exists()) return null;
+    const data = snap.data() as Post;
+    return data.isRemoved ? null : data;
+  } catch {
+    return null;
+  }
+}
+
 export function subscribeComments(postId: string, cb: (comments: PostComment[]) => void) {
   const q = query(collection(db, 'posts', postId, 'comments'), where('postId', '==', postId), limit(100));
   return onSnapshot(
@@ -591,7 +653,7 @@ export async function addComment(params: {
 // ==================== HYPE REACTIONS ====================
 
 export function subscribeUserReactions(uid: string, cb: (map: Record<string, Reaction>) => void) {
-  const q = query(collection(db, 'reactions'), where('userId', '==', uid), limit(250));
+  const q = query(collection(db, 'reactions'), where('userId', '==', uid), limit(500));
   return onSnapshot(
     q,
     (snap) => {
@@ -606,6 +668,8 @@ export function subscribeUserReactions(uid: string, cb: (map: Record<string, Rea
   );
 }
 
+const inFlightReactionLocks = new Set<string>();
+
 export async function toggleHypeReaction(params: {
   targetType: 'post' | 'reel' | 'player' | 'team';
   targetId: string;
@@ -618,64 +682,87 @@ export async function toggleHypeReaction(params: {
   currentBreakdown?: HypeBreakdown;
 }): Promise<void> {
   const reactionId = `${params.targetType}_${params.targetId}_${params.userId}`;
+  if (inFlightReactionLocks.has(reactionId)) return;
+  inFlightReactionLocks.add(reactionId);
+
   const path = `reactions/${reactionId}`;
   try {
-    const isSame = params.currentReaction?.reactionType === params.reactionType;
-    const isSwitching = Boolean(params.currentReaction && !isSame);
+    const reactionRef = doc(db, 'reactions', reactionId);
+    const targetCol =
+      params.targetType === 'post' || params.targetType === 'reel'
+        ? 'posts'
+        : params.targetType === 'player'
+        ? 'playerProfiles'
+        : 'teamProfiles';
+    const targetRef = doc(db, targetCol, params.targetId);
 
-    if (isSame) {
-      await deleteDoc(doc(db, 'reactions', reactionId));
-    } else if (isSwitching) {
-      await updateDoc(doc(db, 'reactions', reactionId), {
-        reactionType: params.reactionType,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(doc(db, 'reactions', reactionId), {
-        reactionId,
-        targetType: params.targetType,
-        targetId: params.targetId,
-        userId: params.userId,
-        reactionType: params.reactionType,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
+    const { removed } = await runTransaction(db, async (tx) => {
+      const reactionSnap = await tx.get(reactionRef);
+      const targetSnap = await tx.get(targetRef);
+      if (!targetSnap.exists()) {
+        throw new Error('Target no longer exists.');
+      }
 
-    if (params.targetType === 'post' || params.targetType === 'reel') {
-      const nextBreakdown: HypeBreakdown = { ...(params.currentBreakdown || EMPTY_HYPE_BREAKDOWN()) };
-      if (params.currentReaction) {
-        const prevKey = params.currentReaction.reactionType;
-        nextBreakdown[prevKey] = Math.max(0, (nextBreakdown[prevKey] || 0) - 1);
-      }
-      if (!isSame) {
-        nextBreakdown[params.reactionType] = (nextBreakdown[params.reactionType] || 0) + 1;
-      }
-      const total = Object.values(nextBreakdown).reduce((a, b) => a + b, 0);
-      await updateDoc(doc(db, 'posts', params.targetId), {
-        likesCount: total,
-        hypeBreakdown: nextBreakdown,
-        updatedAt: serverTimestamp(),
-      });
-    } else if (params.targetType === 'player') {
-      const delta = isSame ? -1 : isSwitching ? 0 : 1;
-      if (delta !== 0) {
-        await updateDoc(doc(db, 'playerProfiles', params.targetId), {
-          hypeScore: increment(delta),
+      const existingReaction = reactionSnap.exists() ? (reactionSnap.data() as Reaction) : undefined;
+      const isRemoving = Boolean(existingReaction);
+
+      if (params.targetType === 'post' || params.targetType === 'reel') {
+        const postData = targetSnap.data() as Post;
+        const nextBreakdown: HypeBreakdown = {
+          ...EMPTY_HYPE_BREAKDOWN(),
+          ...(postData.hypeBreakdown || {}),
+        };
+        if (existingReaction) {
+          const prevKey = existingReaction.reactionType;
+          nextBreakdown[prevKey] = Math.max(0, (nextBreakdown[prevKey] || 0) - 1);
+          tx.delete(reactionRef);
+        } else {
+          nextBreakdown[params.reactionType] = (nextBreakdown[params.reactionType] || 0) + 1;
+          tx.set(reactionRef, {
+            reactionId,
+            targetType: params.targetType,
+            targetId: params.targetId,
+            userId: params.userId,
+            reactionType: params.reactionType,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        const total = Object.values(nextBreakdown).reduce((a, b) => a + b, 0);
+
+        tx.update(targetRef, {
+          likesCount: total,
+          hypeBreakdown: nextBreakdown,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        const delta = isRemoving ? -1 : 1;
+        const currentScore = Number((targetSnap.data() as { hypeScore?: number }).hypeScore || 0);
+
+        if (existingReaction) {
+          tx.delete(reactionRef);
+        } else {
+          tx.set(reactionRef, {
+            reactionId,
+            targetType: params.targetType,
+            targetId: params.targetId,
+            userId: params.userId,
+            reactionType: params.reactionType,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        tx.update(targetRef, {
+          hypeScore: Math.max(0, currentScore + delta),
           updatedAt: serverTimestamp(),
         });
       }
-    } else if (params.targetType === 'team') {
-      const delta = isSame ? -1 : isSwitching ? 0 : 1;
-      if (delta !== 0) {
-        await updateDoc(doc(db, 'teamProfiles', params.targetId), {
-          hypeScore: increment(delta),
-          updatedAt: serverTimestamp(),
-        });
-      }
-    }
 
-    if (!isSame && params.targetOwnerUid && params.targetOwnerUid !== params.userId) {
+      return { removed: isRemoving };
+    });
+
+    if (!removed && params.targetOwnerUid && params.targetOwnerUid !== params.userId) {
       await createNotification({
         recipientUid: params.targetOwnerUid,
         actorUid: params.userId,
@@ -683,13 +770,15 @@ export async function toggleHypeReaction(params: {
         actorAvatar: params.actorAvatar,
         type: 'reaction',
         title: 'HYPE Reaction',
-        body: `${params.actorName} reacted with ${params.reactionType.toUpperCase()}`,
+        body: `${params.actorName} sent 🔥 Hype!`,
         targetType: params.targetType,
         targetId: params.targetId,
       });
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  } finally {
+    inFlightReactionLocks.delete(reactionId);
   }
 }
 
@@ -756,6 +845,191 @@ export async function toggleFollow(params: {
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+// ==================== FRIENDS & FRIEND REQUESTS ====================
+
+export function getFriendshipId(uid1: string, uid2: string): string {
+  return uid1 < uid2 ? `${uid1}_${uid2}` : `${uid2}_${uid1}`;
+}
+
+export function subscribeFriendships(uid: string, cb: (list: Friendship[]) => void) {
+  let listA: Friendship[] = [];
+  let listB: Friendship[] = [];
+
+  const emit = () => {
+    const map = new Map<string, Friendship>();
+    [...listA, ...listB].forEach((f) => map.set(f.friendshipId, f));
+    const sorted = Array.from(map.values()).sort(
+      (a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt)
+    );
+    cb(sorted);
+  };
+
+  const u1 = onSnapshot(
+    query(collection(db, 'friendships'), where('userA', '==', uid), limit(200)),
+    (snap) => {
+      listA = snap.docs.map((d) => d.data() as Friendship);
+      emit();
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'friendships')
+  );
+
+  const u2 = onSnapshot(
+    query(collection(db, 'friendships'), where('userB', '==', uid), limit(200)),
+    (snap) => {
+      listB = snap.docs.map((d) => d.data() as Friendship);
+      emit();
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'friendships')
+  );
+
+  return () => {
+    u1();
+    u2();
+  };
+}
+
+export async function sendFriendRequest(params: {
+  requesterUid: string;
+  requesterName: string;
+  requesterAvatar?: string;
+  recipientUid: string;
+  recipientName: string;
+  recipientAvatar?: string;
+  targetType: 'player' | 'team';
+  targetId: string;
+  existing?: Friendship;
+}): Promise<void> {
+  if (!params.recipientUid || params.requesterUid === params.recipientUid) return;
+
+  const friendshipId = getFriendshipId(params.requesterUid, params.recipientUid);
+  const path = `friendships/${friendshipId}`;
+  const ref = doc(db, 'friendships', friendshipId);
+  const isReqA = params.requesterUid < params.recipientUid;
+  const userA = isReqA ? params.requesterUid : params.recipientUid;
+  const userB = isReqA ? params.recipientUid : params.requesterUid;
+
+  let current = params.existing;
+  if (!current) {
+    try {
+      const snap = await getDoc(ref);
+      if (snap.exists()) current = snap.data() as Friendship;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, path);
+    }
+  }
+
+  if (current && (current.status === 'pending' || current.status === 'accepted')) {
+    return;
+  }
+
+  try {
+    if (current && current.status === 'declined') {
+      await updateDoc(ref, {
+        requesterUid: params.requesterUid,
+        recipientUid: params.recipientUid,
+        requesterName: params.requesterName.slice(0, 80),
+        requesterAvatar: (params.requesterAvatar || '').slice(0, 500),
+        recipientName: params.recipientName.slice(0, 80),
+        recipientAvatar: (params.recipientAvatar || '').slice(0, 500),
+        targetType: params.targetType,
+        targetId: params.targetId,
+        status: 'pending',
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        friendshipId,
+        userA,
+        userB,
+        requesterUid: params.requesterUid,
+        recipientUid: params.recipientUid,
+        requesterName: params.requesterName.slice(0, 80),
+        requesterAvatar: (params.requesterAvatar || '').slice(0, 500),
+        recipientName: params.recipientName.slice(0, 80),
+        recipientAvatar: (params.recipientAvatar || '').slice(0, 500),
+        targetType: params.targetType,
+        targetId: params.targetId,
+        status: 'pending',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    // Ensure requester also follows the target so if declined or pending they remain a follower
+    const followId = `${params.requesterUid}_${params.targetType}_${params.targetId}`;
+    const followRef = doc(db, 'followers', followId);
+    const followSnap = await getDoc(followRef).catch(() => null);
+    if (followSnap && !followSnap.exists()) {
+      await setDoc(followRef, {
+        followId,
+        followerUid: params.requesterUid,
+        targetType: params.targetType,
+        targetId: params.targetId,
+        createdAt: serverTimestamp(),
+      });
+      const col = params.targetType === 'player' ? 'playerProfiles' : 'teamProfiles';
+      await updateDoc(doc(db, col, params.targetId), {
+        followersCount: increment(1),
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    }
+
+    await createNotification({
+      recipientUid: params.recipientUid,
+      actorUid: params.requesterUid,
+      actorName: params.requesterName,
+      actorAvatar: params.requesterAvatar,
+      type: 'friend_request',
+      title: 'New Friend Request',
+      body: `${params.requesterName} sent you a friend request. Accept to become friends, or ignore to keep as a follower.`,
+      targetType: 'friendship',
+      targetId: friendshipId,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function respondToFriendRequest(params: {
+  friendship: Friendship;
+  decision: 'accepted' | 'declined';
+  responderName: string;
+  responderAvatar?: string;
+}): Promise<void> {
+  const path = `friendships/${params.friendship.friendshipId}`;
+  try {
+    await updateDoc(doc(db, 'friendships', params.friendship.friendshipId), {
+      status: params.decision,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (params.decision === 'accepted') {
+      await createNotification({
+        recipientUid: params.friendship.requesterUid,
+        actorUid: params.friendship.recipientUid,
+        actorName: params.responderName,
+        actorAvatar: params.responderAvatar,
+        type: 'friend_accepted',
+        title: 'Friend Request Accepted',
+        body: `${params.responderName} accepted your friend request. You are now friends!`,
+        targetType: 'friendship',
+        targetId: params.friendship.friendshipId,
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function cancelOrUnfriend(friendship: Friendship): Promise<void> {
+  const path = `friendships/${friendship.friendshipId}`;
+  try {
+    await deleteDoc(doc(db, 'friendships', friendship.friendshipId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
 
@@ -1076,25 +1350,52 @@ export function subscribeMessages(convId: string, uid: string, cb: (msgs: ChatMe
   );
 }
 
+function sanitizeParticipantMeta(meta?: ParticipantMeta): ParticipantMeta {
+  const clean: ParticipantMeta = {};
+  if (typeof meta?.name === 'string' && meta.name.trim()) {
+    clean.name = meta.name.trim().slice(0, 80);
+  }
+  if (typeof meta?.avatar === 'string' && meta.avatar.trim()) {
+    clean.avatar = meta.avatar.trim().slice(0, 500);
+  }
+  if (typeof meta?.role === 'string' && meta.role.trim()) {
+    clean.role = meta.role.trim().slice(0, 40);
+  }
+  return clean;
+}
+
 export async function openOrCreateConversation(params: {
   myUid: string;
   myMeta: ParticipantMeta;
   otherUid: string;
   otherMeta: ParticipantMeta;
+  existingConv?: Conversation;
 }): Promise<string> {
   const convId = getConvId(params.myUid, params.otherUid);
   const path = `conversations/${convId}`;
-  try {
-    const ref = doc(db, 'conversations', convId);
-    const snap = await getDoc(ref);
-    const isMeA = params.myUid < params.otherUid;
-    if (!snap.exists()) {
+  const ref = doc(db, 'conversations', convId);
+  const cleanMyMeta = sanitizeParticipantMeta(params.myMeta);
+  const cleanOtherMeta = sanitizeParticipantMeta(params.otherMeta);
+  const isMeA = params.myUid < params.otherUid;
+
+  let exists = Boolean(params.existingConv);
+  if (!exists) {
+    try {
+      const snap = await getDoc(ref);
+      exists = snap.exists();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, path);
+    }
+  }
+
+  if (!exists) {
+    try {
       await setDoc(ref, {
         convId,
         participantA: isMeA ? params.myUid : params.otherUid,
         participantB: isMeA ? params.otherUid : params.myUid,
-        participantAMeta: isMeA ? params.myMeta : params.otherMeta,
-        participantBMeta: isMeA ? params.otherMeta : params.myMeta,
+        participantAMeta: isMeA ? cleanMyMeta : cleanOtherMeta,
+        participantBMeta: isMeA ? cleanOtherMeta : cleanMyMeta,
         lastMessageText: 'Conversation started',
         lastMessageType: 'text',
         lastMessageAt: serverTimestamp(),
@@ -1105,16 +1406,23 @@ export async function openOrCreateConversation(params: {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-    } else {
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, path);
+    }
+  } else {
+    try {
       await updateDoc(ref, {
-        ...(isMeA ? { participantAMeta: params.myMeta, participantBMeta: params.otherMeta } : { participantBMeta: params.myMeta, participantAMeta: params.otherMeta }),
+        ...(isMeA
+          ? { participantAMeta: cleanMyMeta, participantBMeta: cleanOtherMeta }
+          : { participantBMeta: cleanMyMeta, participantAMeta: cleanOtherMeta }),
         updatedAt: serverTimestamp(),
       });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
     }
-    return convId;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
   }
+
+  return convId;
 }
 
 export async function sendChatMessage(params: {
@@ -1122,10 +1430,11 @@ export async function sendChatMessage(params: {
   senderUid: string;
   senderName: string;
   senderAvatar?: string;
-  mediaType: 'text' | 'image' | 'video' | 'voice';
+  mediaType: 'text' | 'image' | 'video' | 'voice' | 'shared_post';
   text?: string;
   mediaUrl?: string;
   voiceDurationSec?: number;
+  sharedPost?: SharedPostPayload;
 }): Promise<void> {
   if (params.conv.blockedBy && params.conv.blockedBy.length > 0) {
     throw new Error('Messaging is disabled because one participant has blocked this conversation.');
@@ -1149,9 +1458,33 @@ export async function sendChatMessage(params: {
     if (params.text) payload.text = params.text.trim().slice(0, 2000);
     if (params.mediaUrl) payload.mediaUrl = params.mediaUrl.slice(0, 500);
     if (typeof params.voiceDurationSec === 'number') payload.voiceDurationSec = params.voiceDurationSec;
+    if (params.sharedPost) {
+      const sp: Record<string, unknown> = {
+        postId: params.sharedPost.postId.slice(0, 128),
+        postKind: params.sharedPost.postKind,
+        authorName: (params.sharedPost.authorName || 'Player').slice(0, 80),
+        game: (params.sharedPost.game || 'Esports').slice(0, 60),
+        content: (params.sharedPost.content || '').slice(0, 300),
+        mediaType: params.sharedPost.mediaType,
+      };
+      if (params.sharedPost.authorAvatar) {
+        sp.authorAvatar = params.sharedPost.authorAvatar.slice(0, 500);
+      }
+      if (params.sharedPost.title) {
+        sp.title = params.sharedPost.title.slice(0, 140);
+      }
+      if (params.sharedPost.mediaUrl) {
+        sp.mediaUrl = params.sharedPost.mediaUrl.slice(0, 500);
+      }
+      payload.sharedPost = sp;
+    }
 
     await setDoc(doc(db, 'conversations', params.conv.convId, 'messages', messageId), payload);
 
+    const isSharedReel =
+      params.sharedPost?.postKind === 'reel' ||
+      params.sharedPost?.postKind === 'video' ||
+      params.sharedPost?.mediaType === 'video';
     const preview =
       params.mediaType === 'text'
         ? (params.text || '').trim().slice(0, 120)
@@ -1159,6 +1492,13 @@ export async function sendChatMessage(params: {
         ? 'Sent an image'
         : params.mediaType === 'video'
         ? 'Sent a video clip'
+        : params.mediaType === 'shared_post'
+        ? `${isSharedReel ? 'Shared a reel' : 'Shared a post'}: ${(
+            params.sharedPost?.title ||
+            params.sharedPost?.content ||
+            params.sharedPost?.authorName ||
+            ''
+          ).trim()}`.slice(0, 120)
         : 'Sent a voice message';
 
     await updateDoc(doc(db, 'conversations', params.conv.convId), {
@@ -1276,7 +1616,7 @@ export async function createNotification(input: {
       title: input.title.slice(0, 120),
       body: input.body.slice(0, 300),
       targetType: (input.targetType || '').slice(0, 40),
-      targetId: (input.targetId || '').slice(0, 128),
+      targetId: (input.targetId || '').slice(0, 260),
       read: false,
       createdAt: serverTimestamp(),
     });

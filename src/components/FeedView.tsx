@@ -1,38 +1,33 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   BadgeCheck,
-  Bookmark,
-  Flag,
   MessageCircle,
   Play,
-  Reply,
-  Send,
+  Plus,
   Share2,
-  Trash2,
-  UserCheck,
-  UserPlus,
 } from 'lucide-react';
 import {
+  Conversation,
+  Friendship,
   HypeReactionKey,
   PlayerProfile,
   Post,
-  PostComment,
   Reaction,
   TeamProfile,
 } from '../types/esports';
 import {
-  addComment,
-  deletePost,
   formatRelativeTime,
-  sharePost,
-  subscribeComments,
   submitReport,
   toggleFollow,
   toggleHypeReaction,
-  toggleSavePost,
 } from '../lib/esportsService';
 import { MediaAvatar } from './MediaAvatar';
 import { HypeReactionBar } from './HypeReactionBar';
+import { PostCard, PostCommentsPanel } from './PostCard';
+import { ShareModal } from './ShareModal';
+import { SmartVideo } from './SmartVideo';
+import { NearbySuggestions } from './NearbySuggestions';
 
 interface FeedViewProps {
   posts: Post[];
@@ -40,6 +35,7 @@ interface FeedViewProps {
   actorName: string;
   actorHandle: string;
   actorAvatar?: string;
+  actorRole: string;
   isAdmin: boolean;
   userReactions: Record<string, Reaction>;
   followingKeys: Set<string>;
@@ -48,126 +44,17 @@ interface FeedViewProps {
   onOpenCreate: () => void;
   playersByUid: Record<string, PlayerProfile>;
   teamsById: Record<string, TeamProfile>;
+  conversations: Conversation[];
+  players: PlayerProfile[];
+  teams: TeamProfile[];
+  myPlayerProfile: PlayerProfile | null;
+  myTeam: TeamProfile | null;
+  friendships: Friendship[];
+  focusedPostId?: string | null;
+  onClearFocusedPost?: () => void;
+  onOpenReelsTab?: () => void;
+  onOpenDiscoverNearby?: () => void;
 }
-
-const POST_KIND_LABELS: Record<string, string> = {
-  text: 'Update',
-  image: 'Photo',
-  video: 'Video',
-  reel: 'Reel',
-  highlight: 'Highlight',
-  recruitment: 'Recruitment',
-  match_result: 'Match Result',
-  achievement: 'Achievement',
-};
-
-const PostCommentsPanel: React.FC<{
-  post: Post;
-  currentUid: string;
-  actorName: string;
-  actorHandle: string;
-  actorAvatar?: string;
-}> = ({ post, currentUid, actorName, actorHandle, actorAvatar }) => {
-  const [comments, setComments] = useState<PostComment[]>([]);
-  const [text, setText] = useState('');
-  const [replyTo, setReplyTo] = useState<PostComment | null>(null);
-  const [sending, setSending] = useState(false);
-
-  useEffect(() => {
-    return subscribeComments(post.postId, setComments);
-  }, [post.postId]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!text.trim() || sending) return;
-    setSending(true);
-    try {
-      await addComment({
-        post,
-        authorUid: currentUid,
-        authorName: actorName,
-        authorHandle: actorHandle,
-        authorAvatar: actorAvatar,
-        text,
-        parentCommentId: replyTo?.commentId,
-        replyToName: replyTo?.authorName,
-        parentAuthorUid: replyTo?.authorUid,
-      });
-      setText('');
-      setReplyTo(null);
-    } finally {
-      setSending(false);
-    }
-  };
-
-  return (
-    <div className="pt-4 border-t border-white/10 space-y-3">
-      {comments.length === 0 ? (
-        <p className="text-xs text-slate-500">No comments yet. Start the discussion.</p>
-      ) : (
-        <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
-          {comments.map((c) => (
-            <div
-              key={c.commentId}
-              className={`flex items-start gap-2.5 ${c.parentCommentId ? 'pl-6' : ''}`}
-            >
-              <MediaAvatar src={c.authorAvatar} alt={c.authorName} size="xs" />
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="font-semibold text-white">{c.authorName}</span>
-                  <span className="text-slate-500">@{c.authorHandle}</span>
-                  <span className="text-slate-600">·</span>
-                  <span className="text-slate-500">{formatRelativeTime(c.createdAt)}</span>
-                </div>
-                <p className="text-sm text-slate-200 mt-0.5 break-words">
-                  {c.replyToName && (
-                    <span className="text-violet-400 font-medium mr-1">@{c.replyToName}</span>
-                  )}
-                  {c.text}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setReplyTo(c)}
-                  className="mt-1 text-[11px] text-slate-400 hover:text-violet-400 inline-flex items-center gap-1"
-                >
-                  <Reply className="w-3 h-3" /> Reply
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit} className="space-y-2">
-        {replyTo && (
-          <div className="flex items-center justify-between text-xs text-violet-300 bg-violet-500/10 px-3 py-1.5 rounded-lg">
-            <span>Replying to {replyTo.authorName}</span>
-            <button type="button" onClick={() => setReplyTo(null)} className="text-slate-400 hover:text-white">
-              Cancel
-            </button>
-          </div>
-        )}
-        <div className="flex items-center gap-2">
-          <input
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            maxLength={800}
-            placeholder={replyTo ? `Reply to ${replyTo.authorName}...` : 'Write a comment...'}
-            className="flex-1 min-h-[42px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-violet-500"
-          />
-          <button
-            type="submit"
-            disabled={sending || !text.trim()}
-            aria-label="Send comment"
-            className="min-h-[42px] min-w-[44px] px-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white flex items-center justify-center"
-          >
-            <Send className="w-4 h-4" />
-          </button>
-        </div>
-      </form>
-    </div>
-  );
-};
 
 export const FeedView: React.FC<FeedViewProps> = ({
   posts,
@@ -175,29 +62,61 @@ export const FeedView: React.FC<FeedViewProps> = ({
   actorName,
   actorHandle,
   actorAvatar,
+  actorRole,
   isAdmin,
   userReactions,
   followingKeys,
   savedPostIds,
   onOpenAuthor,
   onOpenCreate,
+  playersByUid,
+  conversations,
+  players,
+  teams,
+  myPlayerProfile,
+  myTeam,
+  friendships,
+  focusedPostId,
+  onClearFocusedPost,
+  onOpenReelsTab,
+  onOpenDiscoverNearby,
 }) => {
   const [tab, setTab] = useState<'all' | 'reels' | 'highlights' | 'recruitment' | 'saved'>('all');
   const [openCommentsId, setOpenCommentsId] = useState<string | null>(null);
-  const [shareToast, setShareToast] = useState<string | null>(null);
+  const [sharingPost, setSharingPost] = useState<Post | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [reportingPost, setReportingPost] = useState<Post | null>(null);
   const [reportReason, setReportReason] = useState('Spam or misleading content');
   const [reportSending, setReportSending] = useState(false);
 
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 2600);
+  };
+
+  useEffect(() => {
+    if (!focusedPostId) return;
+    setTab('all');
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(`post-${focusedPostId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [focusedPostId]);
+
   const filteredPosts = posts.filter((p) => {
     if (tab === 'reels') return p.postKind === 'reel' || p.postKind === 'video';
-    if (tab === 'highlights') return p.postKind === 'highlight' || p.postKind === 'match_result' || p.postKind === 'achievement';
+    if (tab === 'highlights') {
+      return p.postKind === 'highlight' || p.postKind === 'match_result' || p.postKind === 'achievement';
+    }
     if (tab === 'recruitment') return p.postKind === 'recruitment';
     if (tab === 'saved') return savedPostIds.has(p.postId);
     return true;
   });
 
-  const handleReact = async (post: Post, reactionType: HypeReactionKey) => {
+  const handleReelReact = async (post: Post, reactionType: HypeReactionKey) => {
     const targetType = post.postKind === 'reel' ? 'reel' : 'post';
     await toggleHypeReaction({
       targetType,
@@ -212,15 +131,6 @@ export const FeedView: React.FC<FeedViewProps> = ({
     });
   };
 
-  const handleShare = async (post: Post) => {
-    await sharePost(post.postId);
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(`${window.location.origin}/?post=${post.postId}`).catch(() => {});
-    }
-    setShareToast(`Shared "${post.title || post.authorName}"`);
-    setTimeout(() => setShareToast(null), 2500);
-  };
-
   const handleReportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reportingPost || reportSending) return;
@@ -233,8 +143,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
         reason: reportReason,
       });
       setReportingPost(null);
-      setShareToast('Report submitted to moderation team.');
-      setTimeout(() => setShareToast(null), 2500);
+      showToast('Report submitted to moderation team.');
     } finally {
       setReportSending(false);
     }
@@ -256,11 +165,19 @@ export const FeedView: React.FC<FeedViewProps> = ({
             <button
               key={t.id}
               type="button"
-              onClick={() => setTab(t.id)}
-              className={`min-h-[40px] px-4 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              onClick={() => {
+                if (t.id === 'reels' && onOpenReelsTab) {
+                  onClearFocusedPost?.();
+                  onOpenReelsTab();
+                  return;
+                }
+                setTab(t.id);
+                onClearFocusedPost?.();
+              }}
+              className={`min-h-[40px] px-4 rounded-xl text-xs font-semibold transition-all duration-150 whitespace-nowrap shrink-0 ${
                 tab === t.id
-                  ? 'bg-violet-600 text-white'
-                  : 'bg-[#111625] text-slate-300 border border-white/10 hover:text-white'
+                  ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-[0_6px_20px_-6px_rgba(124,58,237,0.65)]'
+                  : 'glass-control text-slate-300 hover:text-white'
               }`}
             >
               {t.label}
@@ -271,20 +188,64 @@ export const FeedView: React.FC<FeedViewProps> = ({
         <button
           type="button"
           onClick={onOpenCreate}
-          className="hidden sm:inline-flex min-h-[40px] px-4 rounded-xl bg-white text-slate-950 hover:bg-slate-200 text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
+          className="hidden sm:inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-xl bg-white text-slate-950 hover:bg-slate-200 text-xs font-bold whitespace-nowrap shrink-0 transition-colors shadow-[0_8px_24px_-8px_rgba(255,255,255,0.45)]"
         >
-          + Publish Post
+          <Plus className="w-4 h-4" />
+          Publish Post
         </button>
       </div>
 
-      {shareToast && (
-        <div className="rounded-xl bg-violet-600/20 border border-violet-500/40 px-4 py-2.5 text-xs font-medium text-violet-200">
-          {shareToast}
+      {(tab !== 'all' || focusedPostId) && (
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setTab('all');
+              onClearFocusedPost?.();
+            }}
+            className="glass-control min-h-[38px] px-3.5 rounded-xl text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 text-violet-300" />
+            Back to All Feed
+          </button>
+          <span className="text-xs text-slate-400">
+            {focusedPostId
+              ? 'Viewing selected post'
+              : tab === 'highlights'
+              ? 'Highlights & Match Results'
+              : tab === 'recruitment'
+              ? 'Open Recruitment Calls'
+              : tab === 'saved'
+              ? 'Saved Bookmarks'
+              : 'Reels'}
+          </span>
         </div>
       )}
 
+      {toastMsg && (
+        <div className="fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-40 rounded-xl glass-panel border-emerald-500/40 px-4 py-2.5 text-xs font-medium text-emerald-300 shadow-2xl">
+          {toastMsg}
+        </div>
+      )}
+
+      {tab === 'all' && !focusedPostId && (
+        <NearbySuggestions
+          currentUid={currentUid}
+          actorName={actorName}
+          actorAvatar={actorAvatar}
+          myPlayerProfile={myPlayerProfile}
+          myTeam={myTeam}
+          players={players}
+          teams={teams}
+          friendships={friendships}
+          followingKeys={followingKeys}
+          onOpenAuthor={onOpenAuthor}
+          onSeeAllNearby={onOpenDiscoverNearby}
+        />
+      )}
+
       {filteredPosts.length === 0 ? (
-        <div className="rounded-2xl bg-[#111625] border border-white/10 p-8 text-center space-y-3">
+        <div className="rounded-2xl glass-panel p-8 text-center space-y-3">
           <p className="font-display text-lg font-semibold text-white">
             {tab === 'saved' ? 'No saved posts yet' : 'No posts in this feed yet'}
           </p>
@@ -296,7 +257,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
           <button
             type="button"
             onClick={onOpenCreate}
-            className="min-h-[44px] px-5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold"
+            className="min-h-[44px] px-5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold transition-colors"
           >
             Create First Post
           </button>
@@ -313,10 +274,11 @@ export const FeedView: React.FC<FeedViewProps> = ({
             return (
               <article
                 key={post.postId}
-                className="snap-start relative h-[72vh] max-h-[740px] rounded-2xl overflow-hidden bg-[#0B0F1A] border border-white/10 flex flex-col justify-end"
+                className="snap-start relative h-[72vh] max-h-[740px] rounded-2xl overflow-hidden bg-[#080C16] border border-white/10 flex flex-col justify-end"
               >
                 {post.mediaUrl && post.mediaType === 'video' ? (
-                  <video
+                  <SmartVideo
+                    pauseThreshold={0.55}
                     src={post.mediaUrl}
                     controls
                     playsInline
@@ -331,12 +293,12 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     className="absolute inset-0 w-full h-full object-cover"
                   />
                 ) : (
-                  <div className="absolute inset-0 bg-gradient-to-br from-[#111625] via-[#0B0F1A] to-[#1a1030] flex items-center justify-center">
+                  <div className="absolute inset-0 bg-gradient-to-br from-[#0F1524] via-[#080C16] to-[#1A1230] flex items-center justify-center">
                     <Play className="w-16 h-16 text-violet-400/40" />
                   </div>
                 )}
 
-                <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent pointer-events-none" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-transparent pointer-events-none" />
 
                 <div className="relative z-10 p-5 space-y-3">
                   <div className="flex items-center justify-between gap-3">
@@ -376,7 +338,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                             currentlyFollowing: isFollowing,
                           })
                         }
-                        className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold shrink-0 ${
+                        className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold shrink-0 transition-colors ${
                           isFollowing
                             ? 'bg-white/15 text-white'
                             : 'bg-violet-600 hover:bg-violet-500 text-white'
@@ -387,7 +349,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     )}
                   </div>
 
-                  {post.title && <h3 className="font-display text-lg font-bold text-white">{post.title}</h3>}
+                  {post.title && <h3 className="font-display text-lg font-bold text-white text-balance">{post.title}</h3>}
                   <p className="text-sm text-slate-200 line-clamp-3">{post.content}</p>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -396,7 +358,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       currentReaction={userReactions[`${targetType}_${post.postId}`]}
                       breakdown={post.hypeBreakdown}
                       totalCount={post.likesCount}
-                      onReact={(key) => handleReact(post, key)}
+                      onReact={(key) => handleReelReact(post, key)}
                     />
                     <div className="flex items-center gap-2">
                       <button
@@ -404,15 +366,15 @@ export const FeedView: React.FC<FeedViewProps> = ({
                         onClick={() =>
                           setOpenCommentsId(openCommentsId === post.postId ? null : post.postId)
                         }
-                        className="min-h-[40px] px-3 rounded-xl bg-black/50 border border-white/15 text-xs text-white flex items-center gap-1.5"
+                        className="min-h-[40px] px-3 rounded-xl bg-black/55 hover:bg-black/75 border border-white/15 text-xs text-white flex items-center gap-1.5 transition-colors"
                       >
                         <MessageCircle className="w-4 h-4" />
                         <span className="font-mono tabular-nums">{post.commentsCount}</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleShare(post)}
-                        className="min-h-[40px] px-3 rounded-xl bg-black/50 border border-white/15 text-xs text-white flex items-center gap-1.5"
+                        onClick={() => setSharingPost(post)}
+                        className="min-h-[40px] px-3 rounded-xl bg-black/55 hover:bg-black/75 border border-white/15 text-xs text-white flex items-center gap-1.5 transition-colors"
                       >
                         <Share2 className="w-4 h-4" />
                         <span className="font-mono tabular-nums">{post.sharesCount}</span>
@@ -421,7 +383,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                   </div>
 
                   {openCommentsId === post.postId && (
-                    <div className="bg-[#111625]/95 backdrop-blur-md rounded-xl p-3 border border-white/10">
+                    <div className="bg-[#0F1524]/95 backdrop-blur-md rounded-xl p-3 border border-white/10">
                       <PostCommentsPanel
                         post={post}
                         currentUid={currentUid}
@@ -438,190 +400,68 @@ export const FeedView: React.FC<FeedViewProps> = ({
         </div>
       ) : (
         <div className="space-y-4">
-          {filteredPosts.map((post) => {
-            const targetType = post.postKind === 'reel' ? 'reel' : 'post';
-            const followTargetId = post.authorType === 'team' && post.teamId ? post.teamId : post.authorUid;
-            const followKey = `${post.authorType}_${followTargetId}`;
-            const isFollowing = followingKeys.has(followKey);
-            const isSaved = savedPostIds.has(post.postId);
-            const isSelf = post.authorUid === currentUid;
-
-            return (
-              <article
-                key={post.postId}
-                className="rounded-2xl bg-[#111625] border border-white/[0.08] p-4 sm:p-5 space-y-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={() => onOpenAuthor(post.authorType, post.authorUid, post.teamId)}
-                    className="flex items-center gap-3 text-left min-w-0"
-                  >
-                    <MediaAvatar
-                      src={post.authorAvatar}
-                      alt={post.authorName}
-                      size="md"
-                      variant={post.authorType}
-                    />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-display font-bold text-white truncate hover:text-violet-300 transition-colors">
-                          {post.authorName}
-                        </span>
-                        {post.authorVerified && <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0" />}
-                      </div>
-                      <p className="text-xs text-slate-400 truncate">
-                        @{post.authorHandle} · {post.game} · {POST_KIND_LABELS[post.postKind] || post.postKind} ·{' '}
-                        {formatRelativeTime(post.createdAt)}
-                      </p>
-                    </div>
-                  </button>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {!isSelf && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          toggleFollow({
-                            followerUid: currentUid,
-                            followerName: actorName,
-                            followerAvatar: actorAvatar,
-                            targetType: post.authorType,
-                            targetId: followTargetId,
-                            targetOwnerUid: post.authorUid,
-                            currentlyFollowing: isFollowing,
-                          })
-                        }
-                        className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                          isFollowing
-                            ? 'bg-white/5 text-slate-300 border border-white/10'
-                            : 'bg-violet-600/20 text-violet-300 border border-violet-500/30 hover:bg-violet-600/30'
-                        }`}
-                      >
-                        {isFollowing ? <UserCheck className="w-3.5 h-3.5" /> : <UserPlus className="w-3.5 h-3.5" />}
-                        <span className="hidden sm:inline">{isFollowing ? 'Following' : 'Follow'}</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setReportingPost(post)}
-                      aria-label="Report post"
-                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:text-rose-400 hover:bg-white/5"
-                    >
-                      <Flag className="w-4 h-4" />
-                    </button>
-
-                    {(isSelf || isAdmin) && (
-                      <button
-                        type="button"
-                        onClick={() => deletePost(post.postId)}
-                        aria-label="Delete post"
-                        className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:text-rose-400 hover:bg-white/5"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {post.postKind === 'recruitment' && (post.recruitmentRole || post.recruitmentRegion) && (
-                  <p className="text-xs font-medium text-sky-400">
-                    Open Role: {post.recruitmentRole || 'Any'} · Region: {post.recruitmentRegion || 'Global'}
-                  </p>
-                )}
-
-                {post.title && <h3 className="font-display text-lg font-bold text-white leading-snug">{post.title}</h3>}
-                <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line">{post.content}</p>
-
-                {post.mediaUrl && (
-                  <div className="rounded-xl overflow-hidden border border-white/10 bg-black">
-                    {post.mediaType === 'video' ? (
-                      <video src={post.mediaUrl} controls playsInline className="w-full max-h-[440px] object-contain" />
-                    ) : (
-                      <img
-                        src={post.mediaUrl}
-                        alt={post.title || post.authorName}
-                        referrerPolicy="no-referrer"
-                        className="w-full max-h-[440px] object-cover"
-                      />
-                    )}
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <HypeReactionBar
-                    currentReaction={userReactions[`${targetType}_${post.postId}`]}
-                    breakdown={post.hypeBreakdown}
-                    totalCount={post.likesCount}
-                    onReact={(key) => handleReact(post, key)}
-                  />
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOpenCommentsId(openCommentsId === post.postId ? null : post.postId)
-                      }
-                      className="min-h-[40px] px-3 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/10 text-xs text-slate-300 flex items-center gap-1.5"
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                      <span className="font-mono tabular-nums">{post.commentsCount}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleShare(post)}
-                      className="min-h-[40px] px-3 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/10 text-xs text-slate-300 flex items-center gap-1.5"
-                    >
-                      <Share2 className="w-4 h-4" />
-                      <span className="font-mono tabular-nums">{post.sharesCount}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => toggleSavePost(currentUid, post.postId, isSaved)}
-                      aria-label={isSaved ? 'Unsave post' : 'Save post'}
-                      className={`min-h-[40px] min-w-[40px] rounded-xl border flex items-center justify-center transition-colors ${
-                        isSaved
-                          ? 'bg-sky-500/15 border-sky-500/40 text-sky-400'
-                          : 'bg-white/[0.03] border-white/10 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      <Bookmark className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                {openCommentsId === post.postId && (
-                  <PostCommentsPanel
-                    post={post}
-                    currentUid={currentUid}
-                    actorName={actorName}
-                    actorHandle={actorHandle}
-                    actorAvatar={actorAvatar}
-                  />
-                )}
-              </article>
-            );
-          })}
+          {filteredPosts.map((post) => (
+            <PostCard
+              key={post.postId}
+              post={post}
+              currentUid={currentUid}
+              actorName={actorName}
+              actorHandle={actorHandle}
+              actorAvatar={actorAvatar}
+              isAdmin={isAdmin}
+              userReactions={userReactions}
+              followingKeys={followingKeys}
+              savedPostIds={savedPostIds}
+              commentsOpen={openCommentsId === post.postId}
+              highlighted={focusedPostId === post.postId}
+              onToggleComments={() =>
+                setOpenCommentsId(openCommentsId === post.postId ? null : post.postId)
+              }
+              onOpenAuthor={onOpenAuthor}
+              onShare={(p) => setSharingPost(p)}
+              onReport={(p) => setReportingPost(p)}
+            />
+          ))}
         </div>
       )}
 
+      <ShareModal
+        post={sharingPost}
+        currentUid={currentUid}
+        actorName={actorName}
+        actorAvatar={actorAvatar}
+        actorRole={actorRole}
+        conversations={conversations}
+        playersByUid={playersByUid}
+        teams={teams}
+        onClose={() => setSharingPost(null)}
+        onShareCompleted={(msg) => showToast(msg)}
+      />
+
       {reportingPost && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
           <form
             onSubmit={handleReportSubmit}
-            className="w-full max-w-md rounded-2xl bg-[#111625] border border-white/10 p-6 space-y-4"
+            className="w-full max-w-md rounded-2xl glass-modal p-6 space-y-4 shadow-2xl"
           >
-            <h3 className="font-display text-lg font-bold text-white">Report Post</h3>
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setReportingPost(null)}
+                className="glass-control min-h-[36px] px-3 rounded-xl text-xs font-medium text-slate-200 inline-flex items-center gap-1.5"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Back
+              </button>
+              <h3 className="font-display text-base font-bold text-white">Report Post</h3>
+            </div>
             <p className="text-xs text-slate-400">
               Reporting content by {reportingPost.authorName}. Moderators review all flags.
             </p>
             <select
               value={reportReason}
               onChange={(e) => setReportReason(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3 text-sm text-white"
+              className="w-full min-h-[44px] rounded-xl bg-[#080C16]/80 border border-white/10 px-3 text-sm text-white"
             >
               <option>Spam or misleading content</option>
               <option>Harassment or hate speech</option>
@@ -632,7 +472,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
               <button
                 type="button"
                 onClick={() => setReportingPost(null)}
-                className="min-h-[44px] px-4 rounded-xl border border-white/10 text-sm text-slate-300"
+                className="glass-control min-h-[44px] px-4 rounded-xl text-sm text-slate-300"
               >
                 Cancel
               </button>

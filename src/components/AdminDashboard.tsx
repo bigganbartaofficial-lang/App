@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   BadgeCheck,
   Ban,
   Check,
@@ -32,9 +33,10 @@ import {
 
 interface AdminDashboardProps {
   adminUid: string;
+  onBack?: () => void;
 }
 
-export const AdminDashboard: React.FC<AdminDashboardProps> = ({ adminUid }) => {
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({ adminUid, onBack }) => {
   const [tab, setTab] = useState<'overview' | 'players' | 'teams' | 'reports' | 'games'>('overview');
   const [players, setPlayers] = useState<PlayerProfile[]>([]);
   const [teams, setTeams] = useState<TeamProfile[]>([]);
@@ -97,9 +99,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ adminUid }) => {
 
   return (
     <div className="space-y-5">
-      <div className="rounded-2xl bg-[#111625] border border-white/[0.08] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="rounded-2xl glass-panel p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Go back"
+              className="glass-control min-h-[42px] px-3 rounded-xl text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4 text-violet-300" />
+              <span className="hidden sm:inline">Back</span>
+            </button>
+          )}
+          <div className="w-11 h-11 rounded-xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center shrink-0">
             <ShieldCheck className="w-6 h-6 text-violet-400" />
           </div>
           <div>
@@ -112,7 +125,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ adminUid }) => {
           type="button"
           onClick={handleSeed}
           disabled={seeding}
-          className="min-h-[42px] px-4 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-xs font-semibold text-white flex items-center justify-center gap-2"
+          className="min-h-[42px] px-4 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-xs font-semibold text-white flex items-center justify-center gap-2 shrink-0"
         >
           <Database className="w-4 h-4" />
           {seeding ? 'Populating...' : 'Seed Pro Esports Ecosystem'}
@@ -141,8 +154,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ adminUid }) => {
             onClick={() => setTab(t.id)}
             className={`min-h-[40px] px-4 rounded-xl text-xs font-semibold whitespace-nowrap ${
               tab === t.id
-                ? 'bg-violet-600 text-white'
-                : 'bg-[#111625] text-slate-300 border border-white/10 hover:text-white'
+                ? 'bg-violet-600 text-white shadow-[0_6px_18px_-6px_rgba(124,58,237,0.65)]'
+                : 'glass-control text-slate-300 hover:text-white'
             }`}
           >
             {t.label}
@@ -153,25 +166,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ adminUid }) => {
       {tab === 'overview' && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-2xl bg-[#111625] border border-white/[0.08] p-4">
+            <div className="rounded-2xl glass-panel p-4">
               <p className="text-xs text-slate-400">Registered Players</p>
               <p className="font-mono text-2xl font-bold text-white mt-1 tabular-nums">{players.length}</p>
             </div>
-            <div className="rounded-2xl bg-[#111625] border border-white/[0.08] p-4">
+            <div className="rounded-2xl glass-panel p-4">
               <p className="text-xs text-slate-400">Active Teams</p>
               <p className="font-mono text-2xl font-bold text-sky-400 mt-1 tabular-nums">{teams.length}</p>
             </div>
-            <div className="rounded-2xl bg-[#111625] border border-white/[0.08] p-4">
+            <div className="rounded-2xl glass-panel p-4">
               <p className="text-xs text-slate-400">Published Posts & Reels</p>
               <p className="font-mono text-2xl font-bold text-violet-400 mt-1 tabular-nums">{posts.length}</p>
             </div>
-            <div className="rounded-2xl bg-[#111625] border border-white/[0.08] p-4">
+            <div className="rounded-2xl glass-panel p-4">
               <p className="text-xs text-slate-400">Open Moderation Flags</p>
               <p className="font-mono text-2xl font-bold text-rose-400 mt-1 tabular-nums">{openReports.length}</p>
             </div>
           </div>
 
-          <div className="rounded-2xl bg-[#111625] border border-white/[0.08] p-5 space-y-3">
+          <div className="rounded-2xl glass-panel p-5 space-y-3">
             <h3 className="font-display text-base font-bold text-white">Recent Feed Content Moderation</h3>
             <div className="divide-y divide-white/[0.06]">
               {posts.slice(0, 8).map((p) => (
@@ -203,7 +216,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ adminUid }) => {
       )}
 
       {tab === 'players' && (
-        <div className="rounded-2xl bg-[#111625] border border-white/[0.08] divide-y divide-white/[0.06]">
+        <div className="rounded-2xl glass-panel divide-y divide-white/[0.06]">
           {players.map((p) => (
             <div key={p.uid} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -247,7 +260,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ adminUid }) => {
       )}
 
       {tab === 'teams' && (
-        <div className="rounded-2xl bg-[#111625] border border-white/[0.08] divide-y divide-white/[0.06]">
+        <div className="rounded-2xl glass-panel divide-y divide-white/[0.06]">
           {teams.map((t) => (
             <div key={t.teamId} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -291,7 +304,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ adminUid }) => {
       )}
 
       {tab === 'reports' && (
-        <div className="rounded-2xl bg-[#111625] border border-white/[0.08] divide-y divide-white/[0.06]">
+        <div className="rounded-2xl glass-panel divide-y divide-white/[0.06]">
           {reports.length === 0 ? (
             <p className="p-6 text-sm text-slate-400 text-center">No reports filed yet.</p>
           ) : (
@@ -343,7 +356,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ adminUid }) => {
 
       {tab === 'games' && (
         <div className="space-y-4">
-          <form onSubmit={handleAddGame} className="rounded-2xl bg-[#111625] border border-white/[0.08] p-4 grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <form onSubmit={handleAddGame} className="rounded-2xl glass-panel p-4 grid grid-cols-1 sm:grid-cols-4 gap-3">
             <input
               required
               value={gName}
@@ -372,7 +385,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ adminUid }) => {
             </button>
           </form>
 
-          <div className="rounded-2xl bg-[#111625] border border-white/[0.08] divide-y divide-white/[0.06]">
+          <div className="rounded-2xl glass-panel divide-y divide-white/[0.06]">
             {games.map((g) => (
               <div key={g.gameId} className="p-4 flex items-center justify-between gap-3">
                 <div>

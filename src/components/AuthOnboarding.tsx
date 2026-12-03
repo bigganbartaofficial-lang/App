@@ -1,26 +1,20 @@
 import React, { useState } from 'react';
 import { User } from 'firebase/auth';
 import {
-  ArrowLeft,
   ArrowRight,
-  Check,
+  Crosshair,
   Gamepad2,
   KeyRound,
   Mail,
+  MapPin,
   Shield,
   Upload,
-  Users,
 } from 'lucide-react';
 import {
   AccountType,
   ASSETS,
-  COMPETITIVE_LEVELS,
-  CompetitiveLevel,
   DEFAULT_GAMES,
-  ESPORTS_REGIONS,
-  PLAYER_AVAILABILITIES,
   PLAYER_ROLES,
-  PlayerAvailability,
 } from '../types/esports';
 import {
   loginWithEmail,
@@ -36,6 +30,7 @@ import {
   savePlayerProfile,
   saveTeamProfile,
 } from '../lib/esportsService';
+import { detectBrowserLocation, inferRegionFromCountry } from '../lib/nearby';
 import { uploadMediaFile } from '../lib/upload';
 
 interface AuthOnboardingProps {
@@ -55,7 +50,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
 }) => {
   const games = gameOptions.length > 0 ? gameOptions : DEFAULT_GAMES;
 
-  const [selectedRole, setSelectedRole] = useState<AccountType | null>(existingAccountType || null);
+  const [selectedRole, setSelectedRole] = useState<AccountType>(existingAccountType || 'player');
   const [authMode, setAuthMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -63,32 +58,18 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
   const [authMessage, setAuthMessage] = useState('');
   const [authError, setAuthError] = useState('');
 
-  // Profile completion fields (Player)
+  // Facebook-style essentials + IGN & Game UID
   const [displayName, setDisplayName] = useState(firebaseUser?.displayName || '');
-  const [ign, setIgn] = useState('');
-  const [username, setUsername] = useState('');
-  const [primaryGame, setPrimaryGame] = useState(games[0] || 'Valorant');
-  const [uidInGame, setUidInGame] = useState('');
-  const [preferredRole, setPreferredRole] = useState(PLAYER_ROLES[0]);
-  const [competitiveLevel, setCompetitiveLevel] = useState<CompetitiveLevel>('Semi-Pro');
-  const [availability, setAvailability] = useState<PlayerAvailability>('Looking for Team');
-  const [experienceYears, setExperienceYears] = useState('2 Years');
+  const [city, setCity] = useState('');
   const [country, setCountry] = useState('Bangladesh');
-  const [region, setRegion] = useState(ESPORTS_REGIONS[0]);
-  const [bio, setBio] = useState('');
-
-  // Profile completion fields (Team Manager)
+  const [primaryGame, setPrimaryGame] = useState(games[0] || 'Valorant');
+  const [ign, setIgn] = useState('');
+  const [uidInGame, setUidInGame] = useState('');
   const [teamName, setTeamName] = useState('');
-  const [teamUsername, setTeamUsername] = useState('');
-  const [orgName, setOrgName] = useState('');
-  const [teamDesc, setTeamDesc] = useState('');
-  const [isRecruiting, setIsRecruiting] = useState(true);
-  const [requiredRole, setRequiredRole] = useState(PLAYER_ROLES[1]);
 
-  // Shared media uploads
   const [avatarUrl, setAvatarUrl] = useState(firebaseUser?.photoURL || '');
-  const [coverUrl, setCoverUrl] = useState('');
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [detectingLoc, setDetectingLoc] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
 
   const handleGoogleSignIn = async () => {
@@ -116,7 +97,9 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
         setAuthMode('signin');
       } else if (authMode === 'signup') {
         await registerWithEmail(email.trim(), password);
-        setAuthMessage('Account created. Verify your email address via the link sent to your inbox, then click Refresh Verification.');
+        setAuthMessage(
+          'Account created! Verify your email via the link sent to your inbox, then click I Verified.'
+        );
       } else {
         await loginWithEmail(email.trim(), password);
       }
@@ -124,7 +107,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
       const msg = err instanceof Error ? err.message : 'Authentication error.';
       if (msg.includes('operation-not-allowed')) {
         setAuthError(
-          'Email/Password sign-in is not yet enabled in Firebase Console (Authentication → Sign-in method). Please use Google Sign-In above or enable Email/Password in Firebase Console.'
+          'Email/Password sign-in is not yet enabled in Firebase Console. Please use Google Sign-In above.'
         );
       } else {
         setAuthError(msg);
@@ -134,25 +117,63 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
     }
   };
 
-  const handleUpload = async (file: File | undefined, kind: 'avatar' | 'cover') => {
+  const handleUploadAvatar = async (file: File | undefined) => {
     if (!file) return;
     setUploadingMedia(true);
     setAuthError('');
     try {
       const res = await uploadMediaFile(file, file.name);
-      if (kind === 'avatar') setAvatarUrl(res.url);
-      else setCoverUrl(res.url);
+      setAvatarUrl(res.url);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Upload failed.');
+      setAuthError(err instanceof Error ? err.message : 'Photo upload failed.');
     } finally {
       setUploadingMedia(false);
+    }
+  };
+
+  const handleDetectLocation = async () => {
+    setDetectingLoc(true);
+    setAuthError('');
+    try {
+      const loc = await detectBrowserLocation();
+      setCity(loc.city);
+      setCountry(loc.country);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Could not detect area.');
+    } finally {
+      setDetectingLoc(false);
     }
   };
 
   const handleCompleteProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!firebaseUser) return;
-    const role = selectedRole || existingAccountType || 'player';
+    const role: AccountType = existingAccountType || selectedRole;
+
+    const cleanName = displayName.trim();
+    const cleanCity = city.trim();
+    const cleanCountry = country.trim() || 'Bangladesh';
+    const inferredRegion = inferRegionFromCountry(cleanCountry);
+
+    if (cleanName.length < 2) {
+      setAuthError('Please enter your full name (at least 2 characters).');
+      return;
+    }
+
+    if (role === 'player') {
+      if (ign.trim().length < 2) {
+        setAuthError('Please enter your In-Game Name (IGN).');
+        return;
+      }
+      if (!uidInGame.trim()) {
+        setAuthError('Please enter your Game UID / Player ID.');
+        return;
+      }
+    } else if (teamName.trim().length < 2) {
+      setAuthError('Please enter your Team Name.');
+      return;
+    }
+
     setSavingProfile(true);
     setAuthError('');
     try {
@@ -160,51 +181,57 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
         uid: firebaseUser.uid,
         email: firebaseUser.email || 'user@strikr.gg',
         accountType: role,
-        displayName: displayName || firebaseUser.displayName || ign || teamName || 'Member',
+        displayName: cleanName,
         photoUrl: avatarUrl || firebaseUser.photoURL || undefined,
       });
 
       if (role === 'player') {
+        const autoUsername = `${ign.trim().toLowerCase().replace(/[^a-z0-9_.]/g, '')}_${firebaseUser.uid.slice(0, 4)}`;
         await savePlayerProfile(
           firebaseUser.uid,
           {
-            displayName: displayName || firebaseUser.displayName || ign || 'Pro Player',
-            ign: ign || displayName || 'Striker',
-            username: username || ign || `player_${firebaseUser.uid.slice(0, 6)}`,
+            displayName: cleanName,
+            ign: ign.trim(),
+            username: autoUsername,
             avatarUrl: avatarUrl || firebaseUser.photoURL || ASSETS.avatarAce,
-            coverUrl: coverUrl || ASSETS.arenaHero,
+            coverUrl: ASSETS.arenaHero,
             primaryGame,
             games: [primaryGame],
-            uidInGame,
-            preferredRole,
-            competitiveLevel,
-            experienceYears,
-            availability,
-            country,
-            region,
-            bio,
+            uidInGame: uidInGame.trim(),
+            preferredRole: PLAYER_ROLES[0],
+            competitiveLevel: 'Amateur',
+            experienceYears: 'New Player',
+            availability: 'Looking for Team',
+            city: cleanCity,
+            country: cleanCountry,
+            region: inferredRegion,
+            bio: '',
           },
           true
         );
       } else {
         const teamId = makeId('team');
+        const cleanTeam = teamName.trim();
+        const autoHandle = `${cleanTeam.toLowerCase().replace(/[^a-z0-9_.]/g, '')}_${firebaseUser.uid.slice(0, 4)}`;
         await saveTeamProfile(
           teamId,
           firebaseUser.uid,
           {
-            managerName: displayName || firebaseUser.displayName || 'Team Manager',
-            teamName: teamName || 'Vanguard Squad',
-            teamUsername: teamUsername || teamName || `team_${firebaseUser.uid.slice(0, 6)}`,
-            orgName: orgName || teamName || 'Vanguard Org',
+            managerName: cleanName,
+            teamName: cleanTeam,
+            teamUsername: autoHandle,
+            orgName: cleanTeam,
             logoUrl: avatarUrl || ASSETS.teamLogoValkyrie,
-            coverUrl: coverUrl || ASSETS.teamCover,
+            coverUrl: ASSETS.teamCover,
             gameCategory: primaryGame,
-            description: teamDesc || 'Competitive esports organization recruiting high-impact talent.',
-            region,
+            description: `${cleanTeam} · ${primaryGame} squad${cleanCity ? ` based in ${cleanCity}` : ''}.`,
+            city: cleanCity,
+            country: cleanCountry,
+            region: inferredRegion,
             establishedDate: '2026',
-            isRecruiting,
-            requiredRoles: isRecruiting ? [requiredRole] : [],
-            competitiveLevel,
+            isRecruiting: true,
+            requiredRoles: [PLAYER_ROLES[0]],
+            competitiveLevel: 'Amateur',
           },
           true
         );
@@ -217,7 +244,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
     }
   };
 
-  // Case: Signed in via Email/Password but email_verified is false
+  // Case 1: Email verification pending
   if (firebaseUser && !firebaseUser.emailVerified) {
     return (
       <div className="min-h-screen bg-[#06080F] flex items-center justify-center p-4">
@@ -226,9 +253,9 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
             <Mail className="w-6 h-6 text-violet-400" />
           </div>
           <div className="space-y-2">
-            <h2 className="font-display text-xl font-bold text-white">Verify Your Email Address</h2>
+            <h2 className="font-display text-xl font-bold text-white">Verify Your Email</h2>
             <p className="text-sm text-slate-300 leading-relaxed">
-              We sent a verification link to <span className="text-white font-medium">{firebaseUser.email}</span>. Click the link to activate secure database writes.
+              We sent a verification link to <span className="text-white font-medium">{firebaseUser.email}</span>. Click it, then tap Continue.
             </p>
           </div>
           {authMessage && <p className="text-xs text-emerald-400">{authMessage}</p>}
@@ -256,7 +283,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
             <button
               type="button"
               onClick={() => logoutUser()}
-              className="min-h-[44px] w-full rounded-xl text-xs text-slate-400 hover:text-white"
+              className="min-h-[40px] w-full rounded-xl text-xs text-slate-400 hover:text-white"
             >
               Sign Out & Switch Account
             </button>
@@ -266,378 +293,195 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
     );
   }
 
-  // Case: Signed in & needs profile setup
+  // Case 2: Quick Facebook-style Profile Setup + IGN & Game UID
   if (firebaseUser && needsProfileSetup) {
-    const activeRole = selectedRole || existingAccountType;
-
-    if (!activeRole) {
-      return (
-        <div className="min-h-screen bg-[#06080F] flex items-center justify-center p-4 lg:p-8">
-          <div className="max-w-4xl w-full space-y-8">
-            <div className="text-center space-y-2">
-              <p className="text-xs font-semibold tracking-wider text-violet-400 uppercase">Step 1 of 2 · Account Setup</p>
-              <h1 className="font-display text-3xl sm:text-4xl font-bold text-white">Who Are You?</h1>
-              <p className="text-sm text-slate-400 max-w-lg mx-auto">
-                Choose your competitive role on STRIKR to unlock player scouting or roster recruitment tools.
-              </p>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <button
-                type="button"
-                onClick={() => setSelectedRole('player')}
-                className="text-left rounded-2xl bg-[#111625] border border-white/10 hover:border-violet-500/60 p-6 space-y-4 transition-all group"
-              >
-                <div className="w-12 h-12 rounded-xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center">
-                  <Gamepad2 className="w-6 h-6 text-violet-400" />
-                </div>
-                <div>
-                  <h2 className="font-display text-xl font-bold text-white">Player</h2>
-                  <p className="text-xs text-slate-400 mt-1">Showcase stats, publish clips, and get scouted by verified teams.</p>
-                </div>
-                <ul className="space-y-1.5 text-xs text-slate-300">
-                  <li className="flex items-center gap-2"><Check className="w-3.5 h-3.5 text-violet-400" /> Competitive Player Profile & IGN</li>
-                  <li className="flex items-center gap-2"><Check className="w-3.5 h-3.5 text-violet-400" /> Apply to Recruiting Teams</li>
-                  <li className="flex items-center gap-2"><Check className="w-3.5 h-3.5 text-violet-400" /> Reels, Hype Reactions & Direct Chat</li>
-                </ul>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSelectedRole('manager')}
-                className="text-left rounded-2xl bg-[#111625] border border-white/10 hover:border-sky-500/60 p-6 space-y-4 transition-all group"
-              >
-                <div className="w-12 h-12 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center">
-                  <Shield className="w-6 h-6 text-sky-400" />
-                </div>
-                <div>
-                  <h2 className="font-display text-xl font-bold text-white">Team Manager</h2>
-                  <p className="text-xs text-slate-400 mt-1">Build your esports organization, manage rosters, and recruit talent.</p>
-                </div>
-                <ul className="space-y-1.5 text-xs text-slate-300">
-                  <li className="flex items-center gap-2"><Check className="w-3.5 h-3.5 text-sky-400" /> Official Team Profile & Roster Manager</li>
-                  <li className="flex items-center gap-2"><Check className="w-3.5 h-3.5 text-sky-400" /> Publish Tryouts & Invite Players</li>
-                  <li className="flex items-center gap-2"><Check className="w-3.5 h-3.5 text-sky-400" /> Filter Free Agents & Direct Scouting</li>
-                </ul>
-              </button>
-            </div>
-          </div>
-        </div>
-      );
-    }
+    const activeRole = existingAccountType || selectedRole;
 
     return (
       <div className="min-h-screen bg-[#06080F] py-8 px-4 flex items-center justify-center">
-        <div className="max-w-2xl w-full rounded-2xl bg-[#111625] border border-white/10 p-6 sm:p-8 space-y-6">
-          <div className="flex items-center justify-between gap-4">
+        <div className="max-w-lg w-full rounded-2xl bg-[#111625] border border-white/10 p-6 sm:p-7 space-y-5 shadow-2xl">
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold text-violet-400">
-                {activeRole === 'player' ? 'Player Profile Setup' : 'Team Manager & Organization Setup'}
-              </p>
+              <p className="text-xs font-semibold text-sky-400">Quick Setup</p>
               <h1 className="font-display text-2xl font-bold text-white mt-0.5">
-                Complete Your {activeRole === 'player' ? 'Player' : 'Team'} Identity
+                Create Your Profile
               </h1>
+              <p className="text-xs text-slate-400 mt-1">
+                Add your basic info, nearby area, and game ID to connect with players around you.
+              </p>
             </div>
             <button
               type="button"
-              onClick={() => setSelectedRole(null)}
-              className="min-h-[40px] px-3 rounded-xl border border-white/10 text-xs text-slate-300 hover:bg-white/5 flex items-center gap-1.5"
+              onClick={() => logoutUser()}
+              className="text-xs text-slate-400 hover:text-white shrink-0"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Switch Role
+              Sign out
             </button>
           </div>
 
-          <form onSubmit={handleCompleteProfile} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-slate-300">
-                  {activeRole === 'player' ? 'Full Name *' : 'Manager Name *'}
-                </span>
-                <input
-                  required
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="Alex Mercer"
-                  className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3.5 text-sm text-white focus:outline-none focus:border-violet-500"
-                />
-              </label>
-
-              {activeRole === 'player' ? (
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-medium text-slate-300">In-Game Name (IGN) *</span>
-                  <input
-                    required
-                    value={ign}
-                    onChange={(e) => setIgn(e.target.value)}
-                    placeholder="KairoACE"
-                    className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3.5 text-sm text-white focus:outline-none focus:border-violet-500"
-                  />
-                </label>
-              ) : (
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-medium text-slate-300">Team Name *</span>
-                  <input
-                    required
-                    value={teamName}
-                    onChange={(e) => setTeamName(e.target.value)}
-                    placeholder="Astraeus Esports"
-                    className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3.5 text-sm text-white focus:outline-none focus:border-sky-500"
-                  />
-                </label>
-              )}
+          {!existingAccountType && (
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#080C16] border border-white/10">
+              <button
+                type="button"
+                onClick={() => setSelectedRole('player')}
+                className={`min-h-[40px] rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors ${
+                  activeRole === 'player'
+                    ? 'bg-violet-600 text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Gamepad2 className="w-4 h-4" /> Player
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedRole('manager')}
+                className={`min-h-[40px] rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors ${
+                  activeRole === 'manager'
+                    ? 'bg-sky-600 text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Shield className="w-4 h-4" /> Team Manager
+              </button>
             </div>
+          )}
+
+          <form onSubmit={handleCompleteProfile} className="space-y-4">
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-slate-300">
+                {activeRole === 'player' ? 'Full Name *' : 'Your Name *'}
+              </span>
+              <input
+                required
+                minLength={2}
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="e.g. Rafiqul Islam"
+                className="w-full min-h-[44px] rounded-xl bg-[#080C16] border border-white/10 px-3.5 text-sm text-white focus:outline-none focus:border-violet-500"
+              />
+            </label>
 
             {activeRole === 'player' ? (
               <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">Unique Username *</span>
+                    <span className="text-xs font-medium text-slate-300">In-Game Name (IGN) *</span>
                     <input
                       required
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      placeholder="kairo.ace"
-                      className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3.5 text-sm text-white focus:outline-none focus:border-violet-500"
+                      minLength={2}
+                      value={ign}
+                      onChange={(e) => setIgn(e.target.value)}
+                      placeholder="e.g. KairoACE"
+                      className="w-full min-h-[44px] rounded-xl bg-[#080C16] border border-white/10 px-3.5 text-sm text-white focus:outline-none focus:border-violet-500"
                     />
                   </label>
+
                   <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">In-Game UID / Player ID</span>
+                    <span className="text-xs font-medium text-slate-300">Game UID *</span>
                     <input
+                      required
                       value={uidInGame}
                       onChange={(e) => setUidInGame(e.target.value)}
-                      placeholder="5198420911"
-                      className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3.5 text-sm font-mono text-white focus:outline-none focus:border-violet-500"
+                      placeholder="e.g. 5198420911"
+                      className="w-full min-h-[44px] rounded-xl bg-[#080C16] border border-white/10 px-3.5 text-sm font-mono text-white focus:outline-none focus:border-violet-500"
                     />
                   </label>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">Primary Game</span>
-                    <select
-                      value={primaryGame}
-                      onChange={(e) => setPrimaryGame(e.target.value)}
-                      className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3 text-sm text-white"
-                    >
-                      {games.map((g) => (
-                        <option key={g} value={g}>{g}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">Preferred Role</span>
-                    <select
-                      value={preferredRole}
-                      onChange={(e) => setPreferredRole(e.target.value)}
-                      className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3 text-sm text-white"
-                    >
-                      {PLAYER_ROLES.map((r) => (
-                        <option key={r} value={r}>{r}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">Competitive Level</span>
-                    <select
-                      value={competitiveLevel}
-                      onChange={(e) => setCompetitiveLevel(e.target.value as CompetitiveLevel)}
-                      className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3 text-sm text-white"
-                    >
-                      {COMPETITIVE_LEVELS.map((l) => (
-                        <option key={l} value={l}>{l}</option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">Availability</span>
-                    <select
-                      value={availability}
-                      onChange={(e) => setAvailability(e.target.value as PlayerAvailability)}
-                      className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3 text-sm text-white"
-                    >
-                      {PLAYER_AVAILABILITIES.map((a) => (
-                        <option key={a} value={a}>{a}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">Region</span>
-                    <select
-                      value={region}
-                      onChange={(e) => setRegion(e.target.value)}
-                      className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3 text-sm text-white"
-                    >
-                      {ESPORTS_REGIONS.map((r) => (
-                        <option key={r} value={r}>{r}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">Country *</span>
-                    <input
-                      required
-                      value={country}
-                      onChange={(e) => setCountry(e.target.value)}
-                      className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3.5 text-sm text-white"
-                    />
-                  </label>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">Competitive Experience</span>
-                    <input
-                      value={experienceYears}
-                      onChange={(e) => setExperienceYears(e.target.value)}
-                      placeholder="3 Years · Scrims & LAN"
-                      className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3.5 text-sm text-white"
-                    />
-                  </label>
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">Bio</span>
-                    <input
-                      value={bio}
-                      onChange={(e) => setBio(e.target.value)}
-                      placeholder="Aggressive IGL & entry fragger..."
-                      className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3.5 text-sm text-white"
-                    />
-                  </label>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">Team Handle *</span>
-                    <input
-                      required
-                      value={teamUsername}
-                      onChange={(e) => setTeamUsername(e.target.value)}
-                      placeholder="astraeus.gg"
-                      className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3.5 text-sm text-white"
-                    />
-                  </label>
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">Organization Name *</span>
-                    <input
-                      required
-                      value={orgName}
-                      onChange={(e) => setOrgName(e.target.value)}
-                      placeholder="Astraeus Gaming Group"
-                      className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3.5 text-sm text-white"
-                    />
-                  </label>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">Game Category</span>
-                    <select
-                      value={primaryGame}
-                      onChange={(e) => setPrimaryGame(e.target.value)}
-                      className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3 text-sm text-white"
-                    >
-                      {games.map((g) => (
-                        <option key={g} value={g}>{g}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">Region</span>
-                    <select
-                      value={region}
-                      onChange={(e) => setRegion(e.target.value)}
-                      className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3 text-sm text-white"
-                    >
-                      {ESPORTS_REGIONS.map((r) => (
-                        <option key={r} value={r}>{r}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-300">Competitive Level</span>
-                    <select
-                      value={competitiveLevel}
-                      onChange={(e) => setCompetitiveLevel(e.target.value as CompetitiveLevel)}
-                      className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3 text-sm text-white"
-                    >
-                      {COMPETITIVE_LEVELS.map((l) => (
-                        <option key={l} value={l}>{l}</option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
-                  <label className="flex items-center gap-3 min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={isRecruiting}
-                      onChange={(e) => setIsRecruiting(e.target.checked)}
-                      className="accent-sky-500 w-4 h-4"
-                    />
-                    <span className="text-sm text-slate-200">Actively Recruiting Players</span>
-                  </label>
-                  {isRecruiting && (
-                    <label className="block space-y-1">
-                      <select
-                        value={requiredRole}
-                        onChange={(e) => setRequiredRole(e.target.value)}
-                        className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3 text-sm text-white"
-                      >
-                        {PLAYER_ROLES.map((r) => (
-                          <option key={r} value={r}>Seeking: {r}</option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
                 </div>
 
                 <label className="block space-y-1.5">
-                  <span className="text-xs font-medium text-slate-300">Team Description</span>
-                  <textarea
-                    rows={2}
-                    value={teamDesc}
-                    onChange={(e) => setTeamDesc(e.target.value)}
-                    placeholder="Bootcamp support, scrim schedule, and tournament goals..."
-                    className="w-full rounded-xl bg-[#0B0F1A] border border-white/10 p-3 text-sm text-white"
-                  />
+                  <span className="text-xs font-medium text-slate-300">Primary Game *</span>
+                  <select
+                    value={primaryGame}
+                    onChange={(e) => setPrimaryGame(e.target.value)}
+                    className="w-full min-h-[44px] rounded-xl bg-[#080C16] border border-white/10 px-3.5 text-sm text-white"
+                  >
+                    {games.map((g) => (
+                      <option key={g} value={g}>{g}</option>
+                    ))}
+                  </select>
                 </label>
               </>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium text-slate-300">Team / Squad Name *</span>
+                  <input
+                    required
+                    minLength={2}
+                    value={teamName}
+                    onChange={(e) => setTeamName(e.target.value)}
+                    placeholder="e.g. Dhaka Strikers"
+                    className="w-full min-h-[44px] rounded-xl bg-[#080C16] border border-white/10 px-3.5 text-sm text-white focus:outline-none focus:border-sky-500"
+                  />
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium text-slate-300">Game Category *</span>
+                  <select
+                    value={primaryGame}
+                    onChange={(e) => setPrimaryGame(e.target.value)}
+                    className="w-full min-h-[44px] rounded-xl bg-[#080C16] border border-white/10 px-3.5 text-sm text-white"
+                  >
+                    {games.map((g) => (
+                      <option key={g} value={g}>{g}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-              <label className="min-h-[44px] rounded-xl bg-[#0B0F1A] border border-dashed border-white/15 hover:border-violet-500/50 px-3.5 py-2.5 flex items-center justify-between cursor-pointer">
-                <span className="text-xs text-slate-300 flex items-center gap-2">
-                  <Upload className="w-4 h-4 text-violet-400" />
-                  {activeRole === 'player' ? 'Upload Avatar' : 'Upload Team Logo'}
+            <div className="space-y-2 rounded-xl bg-[#080C16]/70 border border-white/[0.08] p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-emerald-400" />
+                  Your Area / City (for nearby players) *
                 </span>
-                <span className="text-xs text-slate-500">{avatarUrl ? 'Ready' : 'Optional'}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => handleUpload(e.target.files?.[0], 'avatar')}
-                />
-              </label>
+                <button
+                  type="button"
+                  onClick={handleDetectLocation}
+                  disabled={detectingLoc}
+                  className="text-[11px] font-semibold text-sky-400 hover:text-sky-300 flex items-center gap-1"
+                >
+                  <Crosshair className="w-3 h-3" />
+                  {detectingLoc ? 'Detecting...' : 'Detect GPS'}
+                </button>
+              </div>
 
-              <label className="min-h-[44px] rounded-xl bg-[#0B0F1A] border border-dashed border-white/15 hover:border-sky-500/50 px-3.5 py-2.5 flex items-center justify-between cursor-pointer">
-                <span className="text-xs text-slate-300 flex items-center gap-2">
-                  <Upload className="w-4 h-4 text-sky-400" />
-                  Upload Cover Banner
-                </span>
-                <span className="text-xs text-slate-500">{coverUrl ? 'Ready' : 'Optional'}</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => handleUpload(e.target.files?.[0], 'cover')}
+                  required
+                  minLength={2}
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  placeholder="Area / City (e.g. Mirpur, Dhaka)"
+                  className="w-full min-h-[42px] rounded-xl bg-[#0F1524] border border-white/10 px-3 text-sm text-white focus:outline-none focus:border-sky-500"
                 />
-              </label>
+                <input
+                  required
+                  minLength={2}
+                  value={country}
+                  onChange={(e) => setCountry(e.target.value)}
+                  placeholder="Country (e.g. Bangladesh)"
+                  className="w-full min-h-[42px] rounded-xl bg-[#0F1524] border border-white/10 px-3 text-sm text-white focus:outline-none focus:border-sky-500"
+                />
+              </div>
             </div>
+
+            <label className="min-h-[44px] rounded-xl bg-[#080C16] border border-dashed border-white/15 hover:border-violet-500/50 px-3.5 py-2.5 flex items-center justify-between cursor-pointer">
+              <span className="text-xs text-slate-300 flex items-center gap-2">
+                <Upload className="w-4 h-4 text-violet-400" />
+                {activeRole === 'player' ? 'Profile Photo (Optional)' : 'Team Logo (Optional)'}
+              </span>
+              <span className="text-xs text-emerald-400 font-medium">
+                {uploadingMedia ? 'Uploading...' : avatarUrl ? 'Ready' : 'Choose'}
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => handleUploadAvatar(e.target.files?.[0])}
+              />
+            </label>
 
             {authError && (
               <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3.5 py-2.5 text-xs text-rose-300">
@@ -648,13 +492,9 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
             <button
               type="submit"
               disabled={savingProfile || uploadingMedia}
-              className="w-full min-h-[48px] rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+              className="w-full min-h-[48px] rounded-xl bg-gradient-to-r from-violet-600 to-sky-600 hover:from-violet-500 hover:to-sky-500 disabled:opacity-50 text-white text-sm font-bold flex items-center justify-center gap-2 transition-all"
             >
-              {uploadingMedia
-                ? 'Uploading Media...'
-                : savingProfile
-                ? 'Creating Profile...'
-                : 'Launch Into STRIKR'}
+              {savingProfile ? 'Creating Account...' : 'Continue to STRIKR'}
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
@@ -663,143 +503,67 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
     );
   }
 
-  // Case: Unauthenticated Onboarding ("Who Are You?" + Auth)
+  // Case 3: Facebook-style Split Login / Signup Landing
   return (
-    <div className="min-h-screen bg-[#06080F] text-slate-100 flex flex-col">
-      <div className="relative overflow-hidden border-b border-white/10">
-        <img
-          src={ASSETS.arenaHero}
-          alt="Championship Esports Arena"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover opacity-35"
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#06080F]/60 via-[#06080F]/80 to-[#06080F]" />
-        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-14 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-8">
-          <div className="space-y-4 max-w-2xl">
-            <div className="flex items-center gap-3 text-xs font-medium text-sky-400">
-              <span>STRIKR</span>
-              <span aria-hidden="true">·</span>
-              <span>Esports Social & Recruitment Network</span>
-            </div>
-            <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-white [text-wrap:balance]">
-              Where Competitive Talent Meets Pro Organizations
-            </h1>
-            <p className="text-sm sm:text-base text-slate-300 max-w-xl leading-relaxed">
-              Build your verified esports identity, publish highlight reels, scout free agents, send Hype Calls, and negotiate contracts in real time.
-            </p>
+    <div className="min-h-screen bg-[#06080F] text-slate-100 flex items-center justify-center p-4 sm:p-6 relative overflow-hidden">
+      <img
+        src={ASSETS.arenaHero}
+        alt="Esports Arena"
+        referrerPolicy="no-referrer"
+        className="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none"
+      />
+      <div className="absolute inset-0 bg-gradient-to-br from-[#06080F]/90 via-[#06080F]/85 to-[#0B1022]/95 pointer-events-none" />
+
+      <div className="relative z-10 max-w-5xl w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+        {/* Left Brand Intro (Facebook-style clean overview) */}
+        <div className="lg:col-span-7 space-y-5 text-center lg:text-left">
+          <div className="inline-flex items-center gap-2 text-xs font-semibold text-sky-400">
+            <span className="w-2.5 h-2.5 rounded-sm bg-gradient-to-tr from-violet-500 to-sky-400" />
+            <span>STRIKR</span>
+            <span aria-hidden="true">·</span>
+            <span>Esports Social Network</span>
           </div>
-          <div className="grid grid-cols-3 gap-4 sm:gap-6 text-left shrink-0">
+
+          <h1 className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight text-white [text-wrap:balance]">
+            Connect with nearby players, squads &amp; local tournaments
+          </h1>
+
+          <p className="text-sm sm:text-base text-slate-300 max-w-xl mx-auto lg:mx-0 leading-relaxed">
+            Find gamers in your area, share highlights &amp; reels, send friend requests, and chat directly with teammates and local teams.
+          </p>
+
+          <div className="grid grid-cols-3 gap-4 max-w-md mx-auto lg:mx-0 pt-2">
             <div>
-              <p className="font-mono text-2xl font-bold text-white tabular-nums">6</p>
-              <p className="text-xs text-slate-400">Hype Reactions</p>
+              <p className="font-mono text-xl font-bold text-white">Nearby</p>
+              <p className="text-xs text-slate-400">Area Discovery</p>
             </div>
             <div>
-              <p className="font-mono text-2xl font-bold text-violet-400 tabular-nums">1:1</p>
-              <p className="text-xs text-slate-400">Live Scout Chat</p>
+              <p className="font-mono text-xl font-bold text-violet-400">Reels</p>
+              <p className="text-xs text-slate-400">Clips &amp; Highlights</p>
             </div>
             <div>
-              <p className="font-mono text-2xl font-bold text-sky-400 tabular-nums">24/7</p>
-              <p className="text-xs text-slate-400">Roster Tryouts</p>
+              <p className="font-mono text-xl font-bold text-sky-400">1:1</p>
+              <p className="text-xs text-slate-400">Friends &amp; Chat</p>
             </div>
           </div>
         </div>
-      </div>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12">
-        {!selectedRole ? (
-          <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-              <div>
-                <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">Who Are You?</h2>
-                <p className="text-sm text-slate-400 mt-1">Select your account type to begin registration and profile setup.</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedRole('player')}
-                className="text-xs font-medium text-violet-400 hover:text-violet-300 self-start sm:self-auto"
-              >
-                Already registered? Sign in directly →
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <button
-                type="button"
-                onClick={() => setSelectedRole('player')}
-                className="group text-left rounded-2xl bg-[#111625] border border-white/10 hover:border-violet-500/60 p-6 sm:p-8 space-y-5 transition-all"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="w-14 h-14 rounded-2xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center">
-                    <Gamepad2 className="w-7 h-7 text-violet-400" />
-                  </div>
-                  <span className="text-xs font-semibold text-violet-400 flex items-center gap-1 group-hover:translate-x-1 transition-transform">
-                    Select Player <ArrowRight className="w-4 h-4" />
-                  </span>
-                </div>
-                <div>
-                  <h3 className="font-display text-2xl font-bold text-white">PLAYER</h3>
-                  <p className="text-sm text-slate-400 mt-1">
-                    For solo competitors, free agents, and rostered pro athletes.
-                  </p>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-300 pt-2 border-t border-white/10">
-                  <span className="flex items-center gap-2"><Check className="w-3.5 h-3.5 text-violet-400 shrink-0" /> Player Profile & Stats</span>
-                  <span className="flex items-center gap-2"><Check className="w-3.5 h-3.5 text-violet-400 shrink-0" /> Gaming Role & UID</span>
-                  <span className="flex items-center gap-2"><Check className="w-3.5 h-3.5 text-violet-400 shrink-0" /> Social Feed & Reels</span>
-                  <span className="flex items-center gap-2"><Check className="w-3.5 h-3.5 text-violet-400 shrink-0" /> Find & Apply to Teams</span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSelectedRole('manager')}
-                className="group text-left rounded-2xl bg-[#111625] border border-white/10 hover:border-sky-500/60 p-6 sm:p-8 space-y-5 transition-all"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="w-14 h-14 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center">
-                    <Users className="w-7 h-7 text-sky-400" />
-                  </div>
-                  <span className="text-xs font-semibold text-sky-400 flex items-center gap-1 group-hover:translate-x-1 transition-transform">
-                    Select Manager <ArrowRight className="w-4 h-4" />
-                  </span>
-                </div>
-                <div>
-                  <h3 className="font-display text-2xl font-bold text-white">TEAM MANAGER</h3>
-                  <p className="text-sm text-slate-400 mt-1">
-                    For team captains, coaches, scouts, and esports organizations.
-                  </p>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-300 pt-2 border-t border-white/10">
-                  <span className="flex items-center gap-2"><Check className="w-3.5 h-3.5 text-sky-400 shrink-0" /> Team Profile & Crest</span>
-                  <span className="flex items-center gap-2"><Check className="w-3.5 h-3.5 text-sky-400 shrink-0" /> Roster Management</span>
-                  <span className="flex items-center gap-2"><Check className="w-3.5 h-3.5 text-sky-400 shrink-0" /> Scout & Filter Players</span>
-                  <span className="flex items-center gap-2"><Check className="w-3.5 h-3.5 text-sky-400 shrink-0" /> Direct Team Invitations</span>
-                </div>
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="max-w-md mx-auto rounded-2xl bg-[#111625] border border-white/10 p-6 sm:p-8 space-y-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-semibold text-violet-400">
-                  {selectedRole === 'player' ? 'Player Account' : 'Team Manager Account'}
-                </p>
-                <h2 className="font-display text-2xl font-bold text-white">
-                  {authMode === 'signin'
-                    ? 'Sign In to STRIKR'
-                    : authMode === 'signup'
-                    ? 'Create Account'
-                    : 'Reset Password'}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedRole(null)}
-                className="min-h-[40px] px-3 rounded-xl border border-white/10 text-xs text-slate-300 hover:bg-white/5 flex items-center gap-1"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" /> Back
-              </button>
+        {/* Right Sign In / Sign Up Card */}
+        <div className="lg:col-span-5">
+          <div className="rounded-2xl bg-[#111625]/95 backdrop-blur-md border border-white/10 p-6 sm:p-7 space-y-5 shadow-2xl">
+            <div>
+              <h2 className="font-display text-2xl font-bold text-white">
+                {authMode === 'signin'
+                  ? 'Sign In'
+                  : authMode === 'signup'
+                  ? 'Create New Account'
+                  : 'Reset Password'}
+              </h2>
+              <p className="text-xs text-slate-400 mt-1">
+                {authMode === 'signup'
+                  ? 'Quick signup — add your name, area, IGN & Game UID next.'
+                  : 'Log in to see nearby players, reels, and messages.'}
+              </p>
             </div>
 
             <button
@@ -816,7 +580,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
 
             <div className="flex items-center gap-3 text-xs text-slate-500">
               <div className="h-px flex-1 bg-white/10" />
-              <span>or use email</span>
+              <span>or with email</span>
               <div className="h-px flex-1 bg-white/10" />
             </div>
 
@@ -828,8 +592,8 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="player@team.gg"
-                  className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3.5 text-sm text-white focus:outline-none focus:border-violet-500"
+                  placeholder="you@example.com"
+                  className="w-full min-h-[44px] rounded-xl bg-[#080C16] border border-white/10 px-3.5 text-sm text-white focus:outline-none focus:border-violet-500"
                 />
               </label>
 
@@ -843,7 +607,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full min-h-[44px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3.5 text-sm text-white focus:outline-none focus:border-violet-500"
+                    className="w-full min-h-[44px] rounded-xl bg-[#080C16] border border-white/10 px-3.5 text-sm text-white focus:outline-none focus:border-violet-500"
                   />
                 </label>
               )}
@@ -863,7 +627,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
               <button
                 type="submit"
                 disabled={authBusy}
-                className="w-full min-h-[44px] rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2"
+                className="w-full min-h-[46px] rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
               >
                 <KeyRound className="w-4 h-4" />
                 {authBusy
@@ -871,30 +635,54 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                   : authMode === 'signin'
                   ? 'Sign In'
                   : authMode === 'signup'
-                  ? 'Register Account'
+                  ? 'Create Account'
                   : 'Send Reset Link'}
               </button>
             </form>
 
-            <div className="flex items-center justify-between text-xs text-slate-400 pt-1">
+            <div className="flex items-center justify-between text-xs text-slate-400 pt-1 border-t border-white/10">
               {authMode === 'signin' ? (
                 <>
-                  <button type="button" onClick={() => setAuthMode('signup')} className="hover:text-white">
-                    Create email account
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthError('');
+                      setAuthMessage('');
+                      setAuthMode('signup');
+                    }}
+                    className="font-semibold text-sky-400 hover:text-sky-300 pt-2"
+                  >
+                    Create new account
                   </button>
-                  <button type="button" onClick={() => setAuthMode('forgot')} className="hover:text-white">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthError('');
+                      setAuthMessage('');
+                      setAuthMode('forgot');
+                    }}
+                    className="hover:text-white pt-2"
+                  >
                     Forgot password?
                   </button>
                 </>
               ) : (
-                <button type="button" onClick={() => setAuthMode('signin')} className="hover:text-white">
-                  Back to Sign In
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthError('');
+                    setAuthMessage('');
+                    setAuthMode('signin');
+                  }}
+                  className="font-semibold text-sky-400 hover:text-sky-300 pt-2"
+                >
+                  Already have an account? Sign In
                 </button>
               )}
             </div>
           </div>
-        )}
-      </main>
+        </div>
+      </div>
     </div>
   );
 };

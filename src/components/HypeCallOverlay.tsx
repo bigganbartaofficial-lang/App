@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Flame, Send, X, Zap } from 'lucide-react';
+import { ArrowLeft, Flame, Send, X, Zap } from 'lucide-react';
 import { HypeCall } from '../types/esports';
 import { MediaAvatar } from './MediaAvatar';
 
@@ -13,7 +13,7 @@ export const HypeCallToast: React.FC<HypeCallToastProps> = ({ call, onDismiss })
 
   return (
     <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md pointer-events-auto animate-hype-pop">
-      <div className="rounded-2xl bg-[#111625]/95 backdrop-blur-xl border border-rose-500/40 shadow-[0_0_40px_rgba(239,68,68,0.28)] p-4 flex items-start gap-3">
+      <div className="rounded-2xl glass-panel border-rose-500/40 shadow-[0_0_40px_rgba(239,68,68,0.28)] p-4 flex items-start gap-3">
         <div className="w-11 h-11 rounded-xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center shrink-0">
           <Zap className="w-5 h-5 text-rose-400" />
         </div>
@@ -84,16 +84,25 @@ export const HypeCallModal: React.FC<HypeCallModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-2xl bg-[#111625] border border-white/10 p-6 space-y-5 shadow-2xl">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+      <div className="w-full max-w-md rounded-2xl glass-modal p-6 space-y-5 shadow-2xl">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Go back"
+              className="glass-control min-h-[36px] px-2.5 rounded-xl text-xs font-semibold text-slate-100 inline-flex items-center gap-1 shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-rose-300" />
+              <span>Back</span>
+            </button>
+            <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0">
               <Flame className="w-5 h-5 text-rose-400" />
             </div>
-            <div>
-              <h3 className="font-display text-lg font-bold text-white">Send Hype Call</h3>
-              <p className="text-xs text-slate-400">
+            <div className="min-w-0">
+              <h3 className="font-display text-base font-bold text-white truncate">Send Hype Call</h3>
+              <p className="text-xs text-slate-400 truncate">
                 Target: {target.targetName} · {remainingToday} / 5 daily calls left
               </p>
             </div>
@@ -102,9 +111,9 @@ export const HypeCallModal: React.FC<HypeCallModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-white/5"
+            className="glass-control min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-300 hover:text-white shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 

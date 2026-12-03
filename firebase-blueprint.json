@@ -59,6 +59,7 @@
         "achievements": { "type": "array" },
         "tournamentHistory": { "type": "array" },
         "country": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "city": { "type": "string", "maxLength": 80 },
         "region": { "type": "string", "minLength": 2, "maxLength": 40 },
         "bio": { "type": "string", "maxLength": 600 },
         "socialLinks": { "type": "object" },
@@ -91,6 +92,8 @@
         "coverUrl": { "type": "string", "maxLength": 500 },
         "gameCategory": { "type": "string", "minLength": 1, "maxLength": 60 },
         "description": { "type": "string", "maxLength": 800 },
+        "city": { "type": "string", "maxLength": 80 },
+        "country": { "type": "string", "maxLength": 60 },
         "region": { "type": "string", "minLength": 2, "maxLength": 40 },
         "establishedDate": { "type": "string", "maxLength": 30 },
         "socialLinks": { "type": "object" },
@@ -204,6 +207,28 @@
       },
       "required": ["followId", "followerUid", "targetType", "targetId", "createdAt"]
     },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Friend request and mutual friendship state between two users.",
+      "type": "object",
+      "properties": {
+        "friendshipId": { "type": "string", "minLength": 3, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userA": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userB": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "requesterUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "requesterName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "requesterAvatar": { "type": "string", "maxLength": 500 },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "recipientAvatar": { "type": "string", "maxLength": 500 },
+        "targetType": { "type": "string", "enum": ["player", "team"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["friendshipId", "userA", "userB", "requesterUid", "recipientUid", "requesterName", "recipientName", "targetType", "targetId", "status", "createdAt", "updatedAt"]
+    },
     "SavedPost": {
       "title": "SavedPost",
       "description": "Bookmarked post saved by a user.",
@@ -271,7 +296,7 @@
         "participantAMeta": { "type": "object" },
         "participantBMeta": { "type": "object" },
         "lastMessageText": { "type": "string", "maxLength": 500 },
-        "lastMessageType": { "type": "string", "enum": ["text", "image", "video", "voice"] },
+        "lastMessageType": { "type": "string", "enum": ["text", "image", "video", "voice", "shared_post"] },
         "lastMessageAt": { "type": "string", "format": "date-time" },
         "lastSenderUid": { "type": "string", "maxLength": 128 },
         "unreadForA": { "type": "integer" },
@@ -295,8 +320,9 @@
         "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "text": { "type": "string", "maxLength": 2000 },
         "mediaUrl": { "type": "string", "maxLength": 500 },
-        "mediaType": { "type": "string", "enum": ["text", "image", "video", "voice"] },
+        "mediaType": { "type": "string", "enum": ["text", "image", "video", "voice", "shared_post"] },
         "voiceDurationSec": { "type": "integer" },
+        "sharedPost": { "type": "object" },
         "status": { "type": "string", "enum": ["sent", "delivered", "seen"] },
         "seenAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -313,11 +339,11 @@
         "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "actorName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "actorAvatar": { "type": "string", "maxLength": 500 },
-        "type": { "type": "string", "enum": ["follow", "reaction", "hype_call", "comment", "reply", "message", "team_invite", "recruitment_apply", "recruitment_update"] },
+        "type": { "type": "string", "enum": ["follow", "reaction", "hype_call", "comment", "reply", "message", "team_invite", "recruitment_apply", "recruitment_update", "friend_request", "friend_accepted"] },
         "title": { "type": "string", "minLength": 1, "maxLength": 120 },
         "body": { "type": "string", "minLength": 1, "maxLength": 300 },
         "targetType": { "type": "string", "maxLength": 40 },
-        "targetId": { "type": "string", "maxLength": 128 },
+        "targetId": { "type": "string", "maxLength": 260 },
         "read": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
@@ -392,6 +418,10 @@
     "/followers/{followId}": {
       "schema": { "$ref": "#/entities/Follower" },
       "description": "Follow relationships for players and teams."
+    },
+    "/friendships/{friendshipId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Friend requests and mutual friendships between users."
     },
     "/savedPosts/{saveId}": {
       "schema": { "$ref": "#/entities/SavedPost" },

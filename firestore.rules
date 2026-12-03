@@ -41,6 +41,13 @@ service cloud.firestore {
       return id is string && id.size() >= 3 && id.size() <= 260 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isParticipantInConvId(convId, uid) {
+      return isValidId(uid) && (
+        convId.matches('^' + uid + '_[a-zA-Z0-9_\\-]+$') ||
+        convId.matches('^[a-zA-Z0-9_\\-]+_' + uid + '$')
+      );
+    }
+
     function isValidStringList(arr, maxLen) {
       return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
     }
@@ -65,6 +72,28 @@ service cloud.firestore {
         hb.legend is int && hb.legend >= 0 &&
         hb.savage is int && hb.savage >= 0 &&
         hb.boost is int && hb.boost >= 0;
+    }
+
+    function hypeBreakdownTotal(hb) {
+      return hb.hype + hb.love + hb.insane + hb.legend + hb.savage + hb.boost;
+    }
+
+    function postReactionId(postId, postKind, uid) {
+      return (postKind == 'reel' ? 'reel_' : 'post_') + postId + '_' + uid;
+    }
+
+    function isValidPostReactionDelta(postId, postKind, prevCount, nextCount) {
+      return (
+        (nextCount == prevCount + 1 &&
+          !exists(/databases/$(database)/documents/reactions/$(postReactionId(postId, postKind, request.auth.uid))) &&
+          existsAfter(/databases/$(database)/documents/reactions/$(postReactionId(postId, postKind, request.auth.uid)))) ||
+        (nextCount == prevCount &&
+          exists(/databases/$(database)/documents/reactions/$(postReactionId(postId, postKind, request.auth.uid))) &&
+          existsAfter(/databases/$(database)/documents/reactions/$(postReactionId(postId, postKind, request.auth.uid)))) ||
+        (nextCount == prevCount - 1 &&
+          exists(/databases/$(database)/documents/reactions/$(postReactionId(postId, postKind, request.auth.uid))) &&
+          !existsAfter(/databases/$(database)/documents/reactions/$(postReactionId(postId, postKind, request.auth.uid))))
+      );
     }
 
     function isValidUserAccount(data) {
@@ -97,7 +126,7 @@ service cloud.firestore {
 
     function isValidPlayerProfile(data) {
       return data.keys().hasAll(['uid', 'displayName', 'ign', 'username', 'primaryGame', 'preferredRole', 'competitiveLevel', 'region', 'country', 'availability', 'followersCount', 'postsCount', 'hypeScore', 'profileViews', 'hypeCallsReceived', 'isVerified', 'isSuspended', 'onlineStatus', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'displayName', 'ign', 'username', 'avatarUrl', 'coverUrl', 'primaryGame', 'games', 'uidInGame', 'currentTeamId', 'currentTeamName', 'previousTeams', 'preferredRole', 'competitiveLevel', 'experienceYears', 'availability', 'preferredTeamType', 'achievements', 'tournamentHistory', 'country', 'region', 'bio', 'socialLinks', 'followersCount', 'postsCount', 'hypeScore', 'profileViews', 'hypeCallsReceived', 'isVerified', 'isSuspended', 'onlineStatus', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'ign', 'username', 'avatarUrl', 'coverUrl', 'primaryGame', 'games', 'uidInGame', 'currentTeamId', 'currentTeamName', 'previousTeams', 'preferredRole', 'competitiveLevel', 'experienceYears', 'availability', 'preferredTeamType', 'achievements', 'tournamentHistory', 'country', 'city', 'region', 'bio', 'socialLinks', 'followersCount', 'postsCount', 'hypeScore', 'profileViews', 'hypeCallsReceived', 'isVerified', 'isSuspended', 'onlineStatus', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
         isValidId(data.uid) &&
         data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80 &&
         data.ign is string && data.ign.size() >= 2 && data.ign.size() <= 40 &&
@@ -118,6 +147,7 @@ service cloud.firestore {
         (!('achievements' in data) || isValidStringList(data.achievements, 15)) &&
         (!('tournamentHistory' in data) || isValidStringList(data.tournamentHistory, 15)) &&
         data.country is string && data.country.size() >= 2 && data.country.size() <= 60 &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
         data.region is string && data.region.size() >= 2 && data.region.size() <= 40 &&
         (!('bio' in data) || (data.bio is string && data.bio.size() <= 600)) &&
         (!('socialLinks' in data) || isValidSocialLinks(data.socialLinks)) &&
@@ -136,7 +166,7 @@ service cloud.firestore {
 
     function isValidTeamProfile(data) {
       return data.keys().hasAll(['teamId', 'managerUid', 'managerName', 'teamName', 'teamUsername', 'orgName', 'gameCategory', 'region', 'competitiveLevel', 'isRecruiting', 'followersCount', 'hypeScore', 'hypeCallsReceived', 'isVerified', 'isSuspended', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['teamId', 'managerUid', 'managerName', 'teamName', 'teamUsername', 'orgName', 'logoUrl', 'coverUrl', 'gameCategory', 'description', 'region', 'establishedDate', 'socialLinks', 'achievements', 'tournamentResults', 'isRecruiting', 'requiredRoles', 'competitiveLevel', 'followersCount', 'hypeScore', 'hypeCallsReceived', 'isVerified', 'isSuspended', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['teamId', 'managerUid', 'managerName', 'teamName', 'teamUsername', 'orgName', 'logoUrl', 'coverUrl', 'gameCategory', 'description', 'city', 'country', 'region', 'establishedDate', 'socialLinks', 'achievements', 'tournamentResults', 'isRecruiting', 'requiredRoles', 'competitiveLevel', 'followersCount', 'hypeScore', 'hypeCallsReceived', 'isVerified', 'isSuspended', 'createdAt', 'updatedAt']) &&
         isValidId(data.teamId) &&
         isValidId(data.managerUid) &&
         data.managerName is string && data.managerName.size() >= 2 && data.managerName.size() <= 80 &&
@@ -147,6 +177,8 @@ service cloud.firestore {
         (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 500)) &&
         data.gameCategory is string && data.gameCategory.size() >= 1 && data.gameCategory.size() <= 60 &&
         (!('description' in data) || (data.description is string && data.description.size() <= 800)) &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
+        (!('country' in data) || (data.country is string && data.country.size() <= 60)) &&
         data.region is string && data.region.size() >= 2 && data.region.size() <= 40 &&
         (!('establishedDate' in data) || (data.establishedDate is string && data.establishedDate.size() <= 30)) &&
         (!('socialLinks' in data) || isValidSocialLinks(data.socialLinks)) &&
@@ -244,6 +276,29 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidFriendship(data) {
+      return data.keys().hasAll(['friendshipId', 'userA', 'userB', 'requesterUid', 'recipientUid', 'requesterName', 'recipientName', 'targetType', 'targetId', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['friendshipId', 'userA', 'userB', 'requesterUid', 'recipientUid', 'requesterName', 'requesterAvatar', 'recipientName', 'recipientAvatar', 'targetType', 'targetId', 'status', 'createdAt', 'updatedAt']) &&
+        isValidLongId(data.friendshipId) &&
+        isValidId(data.userA) &&
+        isValidId(data.userB) &&
+        data.userA < data.userB &&
+        data.friendshipId == data.userA + '_' + data.userB &&
+        (
+          (data.requesterUid == data.userA && data.recipientUid == data.userB) ||
+          (data.requesterUid == data.userB && data.recipientUid == data.userA)
+        ) &&
+        data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 80 &&
+        (!('requesterAvatar' in data) || (data.requesterAvatar is string && data.requesterAvatar.size() <= 500)) &&
+        data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 80 &&
+        (!('recipientAvatar' in data) || (data.recipientAvatar is string && data.recipientAvatar.size() <= 500)) &&
+        data.targetType in ['player', 'team'] &&
+        isValidId(data.targetId) &&
+        data.status in ['pending', 'accepted', 'declined'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidSavedPost(data) {
       return data.keys().hasAll(['saveId', 'userId', 'postId', 'createdAt']) &&
         data.keys().hasOnly(['saveId', 'userId', 'postId', 'createdAt']) &&
@@ -299,6 +354,21 @@ service cloud.firestore {
         (!('role' in meta) || (meta.role is string && meta.role.size() <= 40));
     }
 
+    function isValidSharedPost(sp) {
+      return sp is map &&
+        sp.keys().hasAll(['postId', 'postKind', 'authorName', 'game', 'content', 'mediaType']) &&
+        sp.keys().hasOnly(['postId', 'postKind', 'authorName', 'authorAvatar', 'game', 'title', 'content', 'mediaUrl', 'mediaType']) &&
+        isValidId(sp.postId) &&
+        sp.postKind in ['text', 'image', 'video', 'reel', 'highlight', 'recruitment', 'match_result', 'achievement'] &&
+        sp.authorName is string && sp.authorName.size() >= 1 && sp.authorName.size() <= 80 &&
+        (!('authorAvatar' in sp) || (sp.authorAvatar is string && sp.authorAvatar.size() <= 500)) &&
+        sp.game is string && sp.game.size() >= 1 && sp.game.size() <= 60 &&
+        (!('title' in sp) || (sp.title is string && sp.title.size() <= 140)) &&
+        sp.content is string && sp.content.size() <= 300 &&
+        (!('mediaUrl' in sp) || (sp.mediaUrl is string && sp.mediaUrl.size() <= 500)) &&
+        sp.mediaType in ['none', 'image', 'video'];
+    }
+
     function isValidConversation(data) {
       return data.keys().hasAll(['convId', 'participantA', 'participantB', 'lastMessageAt', 'unreadForA', 'unreadForB', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['convId', 'participantA', 'participantB', 'participantAMeta', 'participantBMeta', 'lastMessageText', 'lastMessageType', 'lastMessageAt', 'lastSenderUid', 'unreadForA', 'unreadForB', 'typingUid', 'typingAt', 'blockedBy', 'createdAt', 'updatedAt']) &&
@@ -309,7 +379,7 @@ service cloud.firestore {
         (!('participantAMeta' in data) || isValidParticipantMeta(data.participantAMeta)) &&
         (!('participantBMeta' in data) || isValidParticipantMeta(data.participantBMeta)) &&
         (!('lastMessageText' in data) || (data.lastMessageText is string && data.lastMessageText.size() <= 500)) &&
-        (!('lastMessageType' in data) || data.lastMessageType in ['text', 'image', 'video', 'voice']) &&
+        (!('lastMessageType' in data) || data.lastMessageType in ['text', 'image', 'video', 'voice', 'shared_post']) &&
         data.lastMessageAt is timestamp &&
         (!('lastSenderUid' in data) || (data.lastSenderUid is string && data.lastSenderUid.size() <= 128)) &&
         data.unreadForA is int && data.unreadForA >= 0 &&
@@ -323,15 +393,16 @@ service cloud.firestore {
 
     function isValidChatMessage(data) {
       return data.keys().hasAll(['messageId', 'convId', 'participants', 'senderUid', 'mediaType', 'status', 'createdAt']) &&
-        data.keys().hasOnly(['messageId', 'convId', 'participants', 'senderUid', 'text', 'mediaUrl', 'mediaType', 'voiceDurationSec', 'status', 'seenAt', 'createdAt']) &&
+        data.keys().hasOnly(['messageId', 'convId', 'participants', 'senderUid', 'text', 'mediaUrl', 'mediaType', 'voiceDurationSec', 'sharedPost', 'status', 'seenAt', 'createdAt']) &&
         isValidId(data.messageId) &&
         isValidLongId(data.convId) &&
         data.participants is list && data.participants.size() == 2 && data.participants[0] is string && data.participants[1] is string &&
         isValidId(data.senderUid) &&
         (!('text' in data) || (data.text is string && data.text.size() <= 2000)) &&
         (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 500)) &&
-        data.mediaType in ['text', 'image', 'video', 'voice'] &&
+        data.mediaType in ['text', 'image', 'video', 'voice', 'shared_post'] &&
         (!('voiceDurationSec' in data) || (data.voiceDurationSec is int && data.voiceDurationSec >= 0 && data.voiceDurationSec <= 600)) &&
+        (!('sharedPost' in data) || isValidSharedPost(data.sharedPost)) &&
         data.status in ['sent', 'delivered', 'seen'] &&
         (!('seenAt' in data) || data.seenAt is timestamp) &&
         data.createdAt is timestamp;
@@ -345,11 +416,11 @@ service cloud.firestore {
         isValidId(data.actorUid) &&
         data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80 &&
         (!('actorAvatar' in data) || (data.actorAvatar is string && data.actorAvatar.size() <= 500)) &&
-        data.type in ['follow', 'reaction', 'hype_call', 'comment', 'reply', 'message', 'team_invite', 'recruitment_apply', 'recruitment_update'] &&
+        data.type in ['follow', 'reaction', 'hype_call', 'comment', 'reply', 'message', 'team_invite', 'recruitment_apply', 'recruitment_update', 'friend_request', 'friend_accepted'] &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
         data.body is string && data.body.size() >= 1 && data.body.size() <= 300 &&
         (!('targetType' in data) || (data.targetType is string && data.targetType.size() <= 40)) &&
-        (!('targetId' in data) || (data.targetId is string && data.targetId.size() <= 128)) &&
+        (!('targetId' in data) || (data.targetId is string && data.targetId.size() <= 260)) &&
         data.read is bool &&
         data.createdAt is timestamp;
     }
@@ -444,7 +515,7 @@ service cloud.firestore {
             isOwner(existing().uid) &&
             incoming().isVerified == existing().isVerified &&
             incoming().isSuspended == existing().isSuspended &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'ign', 'username', 'avatarUrl', 'coverUrl', 'primaryGame', 'games', 'uidInGame', 'currentTeamId', 'currentTeamName', 'previousTeams', 'preferredRole', 'competitiveLevel', 'experienceYears', 'availability', 'preferredTeamType', 'achievements', 'tournamentHistory', 'country', 'region', 'bio', 'socialLinks', 'postsCount', 'onlineStatus', 'lastSeenAt', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'ign', 'username', 'avatarUrl', 'coverUrl', 'primaryGame', 'games', 'uidInGame', 'currentTeamId', 'currentTeamName', 'previousTeams', 'preferredRole', 'competitiveLevel', 'experienceYears', 'availability', 'preferredTeamType', 'achievements', 'tournamentHistory', 'country', 'city', 'region', 'bio', 'socialLinks', 'postsCount', 'onlineStatus', 'lastSeenAt', 'updatedAt'])
           ) ||
           (
             incoming().isVerified == existing().isVerified &&
@@ -481,7 +552,7 @@ service cloud.firestore {
             isOwner(existing().managerUid) &&
             incoming().isVerified == existing().isVerified &&
             incoming().isSuspended == existing().isSuspended &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['managerName', 'teamName', 'teamUsername', 'orgName', 'logoUrl', 'coverUrl', 'gameCategory', 'description', 'region', 'establishedDate', 'socialLinks', 'achievements', 'tournamentResults', 'isRecruiting', 'requiredRoles', 'competitiveLevel', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['managerName', 'teamName', 'teamUsername', 'orgName', 'logoUrl', 'coverUrl', 'gameCategory', 'description', 'city', 'country', 'region', 'establishedDate', 'socialLinks', 'achievements', 'tournamentResults', 'isRecruiting', 'requiredRoles', 'competitiveLevel', 'updatedAt'])
           ) ||
           (
             incoming().isVerified == existing().isVerified &&
@@ -545,7 +616,9 @@ service cloud.firestore {
           ) ||
           (
             incoming().isRemoved == existing().isRemoved &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'hypeBreakdown', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'hypeBreakdown', 'updatedAt']) &&
+            incoming().likesCount == hypeBreakdownTotal(incoming().hypeBreakdown) &&
+            isValidPostReactionDelta(postId, existing().postKind, existing().likesCount, incoming().likesCount)
           ) ||
           (
             incoming().isRemoved == existing().isRemoved &&
@@ -572,12 +645,13 @@ service cloud.firestore {
       }
     }
 
-    // HYPE Reactions
+    // HYPE Reactions (Strictly 1 reaction document per user per target)
     match /reactions/{reactionId} {
       allow get: if isValidLongId(reactionId) && isSignedIn();
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.targetType in ['post', 'reel', 'player', 'team']);
       allow create: if isVerified() && isValidLongId(reactionId) && isValidReaction(incoming()) &&
         incoming().reactionId == reactionId &&
+        reactionId == incoming().targetType + '_' + incoming().targetId + '_' + request.auth.uid &&
         incoming().userId == request.auth.uid &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isVerified() && isValidLongId(reactionId) && isValidReaction(incoming()) &&
@@ -601,6 +675,47 @@ service cloud.firestore {
         incoming().followerUid == request.auth.uid &&
         incoming().createdAt == request.time;
       allow delete: if isVerified() && isValidLongId(followId) && isOwner(existing().followerUid);
+    }
+
+    // Friendships & Friend Requests
+    match /friendships/{friendshipId} {
+      allow get: if isValidLongId(friendshipId) && isSignedIn() && (
+        isParticipantInConvId(friendshipId, request.auth.uid) ||
+        (resource != null && (isOwner(existing().userA) || isOwner(existing().userB)))
+      );
+      allow list: if isSignedIn() && (resource.data.userA == request.auth.uid || resource.data.userB == request.auth.uid);
+      allow create: if isVerified() && isValidLongId(friendshipId) && isValidFriendship(incoming()) &&
+        incoming().friendshipId == friendshipId &&
+        incoming().requesterUid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidLongId(friendshipId) && isValidFriendship(incoming()) &&
+        incoming().friendshipId == existing().friendshipId &&
+        incoming().userA == existing().userA &&
+        incoming().userB == existing().userB &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            existing().status == 'pending' &&
+            isOwner(existing().recipientUid) &&
+            incoming().requesterUid == existing().requesterUid &&
+            incoming().recipientUid == existing().recipientUid &&
+            incoming().status in ['accepted', 'declined'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          (
+            existing().status == 'declined' &&
+            incoming().requesterUid == request.auth.uid &&
+            incoming().status == 'pending' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['requesterUid', 'recipientUid', 'requesterName', 'requesterAvatar', 'recipientName', 'recipientAvatar', 'targetType', 'targetId', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerified() && isValidLongId(friendshipId) && (
+        isAdmin() ||
+        (existing().status == 'accepted' && (isOwner(existing().userA) || isOwner(existing().userB))) ||
+        (existing().status == 'pending' && isOwner(existing().requesterUid))
+      );
     }
 
     // Saved Posts
@@ -668,10 +783,17 @@ service cloud.firestore {
 
     // Real-Time 1-to-1 Chat Conversations
     match /conversations/{convId} {
-      allow get: if isValidLongId(convId) && isSignedIn() && (isOwner(existing().participantA) || isOwner(existing().participantB));
+      allow get: if isValidLongId(convId) && isSignedIn() && (
+        isParticipantInConvId(convId, request.auth.uid) ||
+        (resource != null && (isOwner(existing().participantA) || isOwner(existing().participantB)))
+      );
       allow list: if isSignedIn() && (resource.data.participantA == request.auth.uid || resource.data.participantB == request.auth.uid);
       allow create: if isVerified() && isValidLongId(convId) && isValidConversation(incoming()) &&
         incoming().convId == convId &&
+        (
+          convId == incoming().participantA + '_' + incoming().participantB ||
+          convId == incoming().participantB + '_' + incoming().participantA
+        ) &&
         (incoming().participantA == request.auth.uid || incoming().participantB == request.auth.uid) &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isVerified() && isValidLongId(convId) && isValidConversation(incoming()) &&

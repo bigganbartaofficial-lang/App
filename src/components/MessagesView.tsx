@@ -4,10 +4,13 @@ import {
   Ban,
   Check,
   CheckCheck,
+  ExternalLink,
+  Film,
   Flag,
   Image as ImageIcon,
   Mic,
   Paperclip,
+  Play,
   Send,
   Square,
   Video,
@@ -20,6 +23,7 @@ import {
 } from '../types/esports';
 import {
   formatRelativeTime,
+  getConvId,
   markConversationSeen,
   openOrCreateConversation,
   sendChatMessage,
@@ -31,6 +35,7 @@ import {
 } from '../lib/esportsService';
 import { uploadMediaFile } from '../lib/upload';
 import { MediaAvatar } from './MediaAvatar';
+import { SmartVideo } from './SmartVideo';
 
 interface MessagesViewProps {
   currentUid: string;
@@ -42,6 +47,8 @@ interface MessagesViewProps {
   onSelectConv: (convId: string | null) => void;
   playersByUid: Record<string, PlayerProfile>;
   teams: TeamProfile[];
+  onOpenSharedPost?: (postId: string, postKind?: string, mediaType?: string) => void;
+  onBack?: () => void;
 }
 
 export const MessagesView: React.FC<MessagesViewProps> = ({
@@ -54,6 +61,8 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
   onSelectConv,
   playersByUid,
   teams,
+  onOpenSharedPost,
+  onBack,
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [text, setText] = useState('');
@@ -218,6 +227,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
       myMeta: { name: myName, avatar: myAvatar, role: myRole },
       otherUid,
       otherMeta: { name, avatar, role },
+      existingConv: conversations.find((c) => c.convId === getConvId(currentUid, otherUid)),
     });
     setShowDirectory(false);
     onSelectConv(convId);
@@ -236,19 +246,35 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-[72vh]">
       {/* Inbox List */}
       <aside
-        className={`lg:col-span-4 rounded-2xl bg-[#111625] border border-white/[0.08] flex flex-col overflow-hidden ${
+        className={`lg:col-span-4 rounded-2xl glass-panel flex flex-col overflow-hidden ${
           activeConv ? 'hidden lg:flex' : 'flex'
         }`}
       >
-        <div className="p-4 border-b border-white/10 flex items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-lg font-bold text-white">Messages</h2>
-            <p className="text-xs text-slate-400">Real-time 1-on-1 scouting chat</p>
+        <div className="p-4 border-b border-white/10 flex items-center justify-between gap-2 bg-white/[0.02]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {(showDirectory || onBack) && (
+              <button
+                type="button"
+                onClick={() => (showDirectory ? setShowDirectory(false) : onBack?.())}
+                aria-label={showDirectory ? 'Back to inbox' : 'Go back'}
+                className="glass-control min-h-[38px] min-w-[38px] px-2.5 rounded-xl text-xs font-semibold text-slate-100 inline-flex items-center justify-center gap-1 shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4 text-violet-300" />
+              </button>
+            )}
+            <div className="min-w-0">
+              <h2 className="font-display text-lg font-bold text-white truncate">
+                {showDirectory ? 'New Chat' : 'Messages'}
+              </h2>
+              <p className="text-xs text-slate-400 truncate">
+                {showDirectory ? 'Select player or team manager' : 'Real-time 1-on-1 scouting chat'}
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={() => setShowDirectory((v) => !v)}
-            className="min-h-[38px] px-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white"
+            className="min-h-[38px] px-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white shrink-0 shadow-[0_6px_18px_-6px_rgba(124,58,237,0.6)]"
           >
             {showDirectory ? 'Inbox' : '+ New Chat'}
           </button>
@@ -348,7 +374,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
 
       {/* Active Chat Room */}
       <section
-        className={`lg:col-span-8 rounded-2xl bg-[#111625] border border-white/[0.08] flex flex-col overflow-hidden ${
+        className={`lg:col-span-8 rounded-2xl glass-panel flex flex-col overflow-hidden ${
           activeConv ? 'flex' : 'hidden lg:flex'
         }`}
       >
@@ -362,15 +388,16 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
         ) : (
           <>
             {/* Chat Header */}
-            <div className="p-3.5 sm:p-4 border-b border-white/10 flex items-center justify-between gap-3">
+            <div className="p-3.5 sm:p-4 border-b border-white/10 bg-white/[0.02] flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <button
                   type="button"
                   onClick={() => onSelectConv(null)}
                   aria-label="Back to inbox"
-                  className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl hover:bg-white/5 text-slate-300"
+                  className="glass-control min-h-[38px] px-2.5 flex items-center justify-center gap-1 rounded-xl text-xs font-semibold text-slate-100 shrink-0"
                 >
-                  <ArrowLeft className="w-5 h-5" />
+                  <ArrowLeft className="w-4 h-4 text-violet-300" />
+                  <span className="hidden sm:inline">Back</span>
                 </button>
                 <MediaAvatar src={otherInfo.avatar} alt={otherInfo.name} size="sm" />
                 <div className="min-w-0">
@@ -432,18 +459,118 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
               ) : (
                 messages.map((msg) => {
                   const isMine = msg.senderUid === currentUid;
+                  const sp = msg.sharedPost;
+                  const isSharedReel =
+                    sp?.postKind === 'reel' ||
+                    sp?.postKind === 'video' ||
+                    sp?.mediaType === 'video';
+                  const legacyPostMatch =
+                    !sp && msg.text ? msg.text.match(/[?&]post=([a-zA-Z0-9_-]+)/) : null;
+
                   return (
                     <div
                       key={msg.messageId}
                       className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                     >
                       <div
-                        className={`max-w-[82%] sm:max-w-[70%] rounded-2xl px-3.5 py-2.5 space-y-2 ${
+                        className={`max-w-[84%] sm:max-w-[72%] rounded-2xl ${
+                          sp ? 'p-2' : 'px-3.5 py-2.5'
+                        } space-y-2 ${
                           isMine
-                            ? 'bg-violet-600 text-white rounded-br-sm'
-                            : 'bg-[#0B0F1A] border border-white/10 text-slate-100 rounded-bl-sm'
+                            ? 'bg-gradient-to-br from-violet-600 to-indigo-600 text-white rounded-br-sm shadow-[0_8px_22px_-8px_rgba(124,58,237,0.65)]'
+                            : 'glass-surface text-slate-100 rounded-bl-sm'
                         }`}
                       >
+                        {sp && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenSharedPost?.(sp.postId, sp.postKind, sp.mediaType)
+                            }
+                            className="w-64 sm:w-72 max-w-full rounded-xl overflow-hidden bg-[#080C16]/85 border border-white/15 hover:border-violet-400/60 text-left transition-all group block"
+                          >
+                            {sp.mediaUrl && (
+                              <div className="relative h-36 bg-black overflow-hidden">
+                                {sp.mediaType === 'video' ? (
+                                  <video
+                                    src={sp.mediaUrl}
+                                    muted
+                                    playsInline
+                                    preload="metadata"
+                                    className="w-full h-full object-cover opacity-90 group-hover:scale-[1.02] transition-transform"
+                                  />
+                                ) : (
+                                  <img
+                                    src={sp.mediaUrl}
+                                    alt={sp.title || sp.authorName}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover opacity-90 group-hover:scale-[1.02] transition-transform"
+                                  />
+                                )}
+                                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+                                {isSharedReel && (
+                                  <div className="absolute inset-0 flex items-center justify-center">
+                                    <span className="w-11 h-11 rounded-full bg-black/70 border border-white/25 backdrop-blur-sm flex items-center justify-center text-white group-hover:bg-violet-600 transition-colors">
+                                      <Play className="w-5 h-5 fill-white ml-0.5" />
+                                    </span>
+                                  </div>
+                                )}
+                                <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/70 border border-white/15 text-[10px] font-semibold text-white flex items-center gap-1">
+                                  {isSharedReel ? (
+                                    <>
+                                      <Film className="w-3 h-3 text-violet-300" />
+                                      <span>Reel · Tap to Play</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <ExternalLink className="w-3 h-3 text-sky-300" />
+                                      <span>Post · Tap to View</span>
+                                    </>
+                                  )}
+                                </span>
+                              </div>
+                            )}
+
+                            <div className="p-3 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <MediaAvatar src={sp.authorAvatar} alt={sp.authorName} size="xs" />
+                                  <span className="text-xs font-semibold text-white truncate">
+                                    {sp.authorName}
+                                  </span>
+                                </div>
+                                <span className="text-[11px] text-slate-400 shrink-0">
+                                  {sp.game}
+                                </span>
+                              </div>
+                              {sp.title && (
+                                <p className="text-xs font-bold text-violet-200 line-clamp-1">
+                                  {sp.title}
+                                </p>
+                              )}
+                              {sp.content && (
+                                <p className="text-xs text-slate-300 line-clamp-2 leading-relaxed">
+                                  {sp.content}
+                                </p>
+                              )}
+                              {!sp.mediaUrl && (
+                                <div className="pt-1 flex items-center gap-1.5 text-[11px] font-semibold text-sky-300">
+                                  {isSharedReel ? (
+                                    <>
+                                      <Play className="w-3.5 h-3.5" />
+                                      <span>Tap to play reel</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <ExternalLink className="w-3.5 h-3.5" />
+                                      <span>Tap to view post</span>
+                                    </>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          </button>
+                        )}
                         {msg.mediaType === 'image' && msg.mediaUrl && (
                           <img
                             src={msg.mediaUrl}
@@ -453,7 +580,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                           />
                         )}
                         {msg.mediaType === 'video' && msg.mediaUrl && (
-                          <video src={msg.mediaUrl} controls playsInline className="rounded-xl max-h-60" />
+                          <SmartVideo src={msg.mediaUrl} controls playsInline className="rounded-xl max-h-60" />
                         )}
                         {msg.mediaType === 'voice' && msg.mediaUrl && (
                           <div className="space-y-1">
@@ -466,6 +593,16 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                           </div>
                         )}
                         {msg.text && <p className="text-sm leading-relaxed break-words">{msg.text}</p>}
+                        {legacyPostMatch?.[1] && onOpenSharedPost && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenSharedPost(legacyPostMatch[1])}
+                            className="w-full min-h-[36px] px-3 rounded-xl bg-black/35 hover:bg-black/55 border border-white/15 text-xs font-semibold text-white flex items-center justify-center gap-1.5 transition-colors"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            Open Shared Post
+                          </button>
+                        )}
                       </div>
                       <div className="flex items-center gap-1 mt-1 text-[10px] text-slate-500">
                         <span>{formatRelativeTime(msg.createdAt)}</span>
@@ -498,10 +635,10 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                 This conversation is blocked. {blockedByMe ? 'Unblock to resume messaging.' : 'You cannot send messages here.'}
               </div>
             ) : (
-              <form onSubmit={handleSendText} className="p-3 border-t border-white/10 flex items-center gap-2">
+              <form onSubmit={handleSendText} className="p-3 border-t border-white/10 bg-white/[0.02] flex items-center gap-2">
                 <label
                   title="Share image or video"
-                  className="min-h-[42px] min-w-[42px] rounded-xl bg-[#0B0F1A] border border-white/10 hover:border-white/25 flex items-center justify-center text-slate-300 cursor-pointer shrink-0"
+                  className="glass-control min-h-[42px] min-w-[42px] rounded-xl flex items-center justify-center text-slate-300 cursor-pointer shrink-0"
                 >
                   {uploading ? (
                     <Paperclip className="w-4 h-4 animate-spin text-violet-400" />
@@ -519,7 +656,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
 
                 <label
                   title="Share video clip"
-                  className="hidden sm:flex min-h-[42px] min-w-[42px] rounded-xl bg-[#0B0F1A] border border-white/10 hover:border-white/25 items-center justify-center text-slate-300 cursor-pointer shrink-0"
+                  className="hidden sm:flex glass-control min-h-[42px] min-w-[42px] rounded-xl items-center justify-center text-slate-300 cursor-pointer shrink-0"
                 >
                   <Video className="w-4 h-4" />
                   <input
@@ -536,7 +673,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                     type="button"
                     onClick={startVoiceRecording}
                     title="Record voice message"
-                    className="min-h-[42px] min-w-[42px] rounded-xl bg-[#0B0F1A] border border-white/10 hover:border-rose-500/40 flex items-center justify-center text-slate-300 hover:text-rose-400 shrink-0"
+                    className="glass-control min-h-[42px] min-w-[42px] rounded-xl hover:border-rose-500/40 flex items-center justify-center text-slate-300 hover:text-rose-400 shrink-0"
                   >
                     <Mic className="w-4 h-4" />
                   </button>
@@ -556,14 +693,14 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                   onChange={(e) => handleTyping(e.target.value)}
                   maxLength={2000}
                   placeholder="Write a message..."
-                  className="flex-1 min-h-[42px] rounded-xl bg-[#0B0F1A] border border-white/10 px-3.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-violet-500"
+                  className="flex-1 min-h-[42px] rounded-xl bg-[#080C16]/80 border border-white/10 px-3.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-violet-500"
                 />
 
                 <button
                   type="submit"
                   disabled={sending || !text.trim()}
                   aria-label="Send message"
-                  className="min-h-[42px] min-w-[44px] px-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white flex items-center justify-center shrink-0"
+                  className="min-h-[42px] min-w-[44px] px-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white flex items-center justify-center shrink-0 shadow-[0_6px_18px_-6px_rgba(124,58,237,0.6)]"
                 >
                   <Send className="w-4 h-4" />
                 </button>

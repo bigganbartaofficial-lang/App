@@ -2,18 +2,22 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import {
+  ArrowLeft,
   Bell,
   Compass,
+  Film,
   Flame,
   Home,
   MessageSquare,
   PlusSquare,
   ShieldCheck,
   User as UserIcon,
+  X,
 } from 'lucide-react';
 import {
   Conversation,
   DEFAULT_GAMES,
+  Friendship,
   GameCategory,
   HypeCall,
   NotificationItem,
@@ -26,6 +30,8 @@ import {
 } from './types/esports';
 import { auth, db, logoutUser, PRIMARY_ADMIN_EMAIL } from './lib/firebase';
 import {
+  getConvId,
+  getPostById,
   getTodayKey,
   markHypeCallSeen,
   openOrCreateConversation,
@@ -33,6 +39,7 @@ import {
   sendHypeCall,
   subscribeConversations,
   subscribeFollowing,
+  subscribeFriendships,
   subscribeGameCategories,
   subscribeIncomingHypeCalls,
   subscribeNotifications,
@@ -47,6 +54,7 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthOnboarding } from './components/AuthOnboarding';
 import { FeedView } from './components/FeedView';
+import { ReelsView } from './components/ReelsView';
 import { DiscoverView } from './components/DiscoverView';
 import { CreateModal } from './components/CreateModal';
 import { MessagesView } from './components/MessagesView';
@@ -55,8 +63,10 @@ import { NotificationsDrawer } from './components/NotificationsDrawer';
 import { AdminDashboard } from './components/AdminDashboard';
 import { HypeCallModal, HypeCallToast } from './components/HypeCallOverlay';
 import { MediaAvatar } from './components/MediaAvatar';
+import { PostCard } from './components/PostCard';
+import { ShareModal } from './components/ShareModal';
 
-type NavTab = 'home' | 'discover' | 'messages' | 'profile' | 'admin';
+type NavTab = 'home' | 'reels' | 'discover' | 'messages' | 'profile' | 'admin';
 
 function PlatformShell() {
   const [authReady, setAuthReady] = useState(false);
@@ -65,10 +75,45 @@ function PlatformShell() {
   const [accountLoaded, setAccountLoaded] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [activeTab, setActiveTabState] = useState<NavTab>('home');
+  const [tabHistory, setTabHistory] = useState<NavTab[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
+
+  const setActiveTab = (next: NavTab) => {
+    setActiveTabState((prev) => {
+      if (prev === next) return prev;
+      if (next === 'home') {
+        setTabHistory([]);
+      } else {
+        setTabHistory((h) => [...h.slice(-12), prev]);
+      }
+      return next;
+    });
+  };
+
+  const goBackTab = () => {
+    setTabHistory((prev) => {
+      if (prev.length === 0) {
+        setActiveTabState('home');
+        return prev;
+      }
+      const nextTab = prev[prev.length - 1];
+      setActiveTabState(nextTab);
+      return prev.slice(0, -1);
+    });
+  };
   const [notifOpen, setNotifOpen] = useState(false);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [focusedPostId, setFocusedPostId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('post');
+  });
+  const [focusedReelId, setFocusedReelId] = useState<string | null>(null);
+  const [extraFocusedReel, setExtraFocusedReel] = useState<Post | null>(null);
+  const [inspectedPost, setInspectedPost] = useState<Post | null>(null);
+  const [inspectedCommentsOpen, setInspectedCommentsOpen] = useState(false);
+  const [inspectedSharePost, setInspectedSharePost] = useState<Post | null>(null);
+  const [discoverNearbyMode, setDiscoverNearbyMode] = useState(false);
 
   // Domain Collections
   const [players, setPlayers] = useState<PlayerProfile[]>([]);
@@ -80,6 +125,7 @@ function PlatformShell() {
   const [recruitmentItems, setRecruitmentItems] = useState<RecruitmentItem[]>([]);
   const [userReactions, setUserReactions] = useState<Record<string, Reaction>>({});
   const [followingKeys, setFollowingKeys] = useState<Set<string>>(new Set());
+  const [friendships, setFriendships] = useState<Friendship[]>([]);
   const [savedPostIds, setSavedPostIds] = useState<Set<string>>(new Set());
   const [gameCategories, setGameCategories] = useState<GameCategory[]>([]);
 
@@ -141,6 +187,7 @@ function PlatformShell() {
       subscribeRecruitmentForUser(uid, setRecruitmentItems),
       subscribeUserReactions(uid, setUserReactions),
       subscribeFollowing(uid, setFollowingKeys),
+      subscribeFriendships(uid, setFriendships),
       subscribeSavedPosts(uid, setSavedPostIds),
       subscribeGameCategories(setGameCategories),
     ];
@@ -197,6 +244,10 @@ function PlatformShell() {
     'Member';
   const actorHandle = myPlayerProfile?.username || myTeam?.teamUsername || 'member';
   const actorAvatar = myPlayerProfile?.avatarUrl || myTeam?.logoUrl || userAccount?.photoUrl;
+  const actorRole =
+    userAccount?.accountType === 'manager'
+      ? 'Team Manager'
+      : myPlayerProfile?.preferredRole || 'Player';
 
   if (!authReady) {
     return (
@@ -282,18 +333,61 @@ function PlatformShell() {
       },
       otherUid,
       otherMeta: { name, avatar, role },
+      existingConv: conversations.find((c) => c.convId === getConvId(firebaseUser.uid, otherUid)),
     });
     setViewedProfile(null);
     setActiveConvId(convId);
     setActiveTab('messages');
   };
 
+  const handleOpenSharedPost = async (
+    postId: string,
+    hintKind?: string,
+    hintMediaType?: string
+  ) => {
+    const existing = posts.find((p) => p.postId === postId) || null;
+    const target = existing || (await getPostById(postId));
+    const isReel = target
+      ? target.postKind === 'reel' || target.postKind === 'video' || target.mediaType === 'video'
+      : hintKind === 'reel' || hintKind === 'video' || hintMediaType === 'video';
+
+    if (isReel) {
+      setInspectedPost(null);
+      setExtraFocusedReel(target && !existing ? target : null);
+      setFocusedReelId(postId);
+      setActiveTab('reels');
+      return;
+    }
+
+    if (target) {
+      setInspectedCommentsOpen(false);
+      setInspectedPost(target);
+      return;
+    }
+
+    setFocusedPostId(postId);
+    setActiveTab('home');
+  };
+
   const handleNavigateNotification = (notif: NotificationItem) => {
     if (notif.type === 'message' && notif.targetId) {
       setActiveConvId(notif.targetId);
       setActiveTab('messages');
+    } else if (notif.type === 'friend_request' || notif.type === 'friend_accepted') {
+      if (playersByUid[notif.actorUid]) {
+        setViewedProfile({ mode: 'player', player: playersByUid[notif.actorUid] });
+      } else {
+        const actorTeam = teams.find((t) => t.managerUid === notif.actorUid);
+        if (actorTeam) {
+          setViewedProfile({ mode: 'team', team: actorTeam });
+        } else {
+          setActiveTab('profile');
+        }
+      }
     } else if (notif.type === 'team_invite' || notif.type === 'recruitment_apply' || notif.type === 'recruitment_update') {
       setActiveTab('profile');
+    } else if ((notif.targetType === 'post' || notif.targetType === 'reel') && notif.targetId) {
+      void handleOpenSharedPost(notif.targetId, notif.targetType === 'reel' ? 'reel' : undefined);
     } else if (notif.targetType === 'player' && notif.targetId && playersByUid[notif.targetId]) {
       setViewedProfile({ mode: 'player', player: playersByUid[notif.targetId] });
     } else if (notif.targetType === 'team' && notif.targetId && teamsById[notif.targetId]) {
@@ -304,19 +398,34 @@ function PlatformShell() {
   };
 
   return (
-    <div className="min-h-screen bg-[#06080F] text-slate-100 pb-20 lg:pb-8">
+    <div className="min-h-screen bg-[#050811] text-slate-100 pb-20 lg:pb-8 relative overflow-x-clip">
+      {/* Ambient Depth Luminance Orbs for Frosted Glass */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed -top-24 -left-24 w-[480px] h-[480px] rounded-full bg-violet-600/20 blur-[120px]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed top-1/4 -right-28 w-[420px] h-[420px] rounded-full bg-sky-500/14 blur-[120px]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed bottom-0 left-1/3 w-[380px] h-[340px] rounded-full bg-indigo-600/12 blur-[130px]"
+      />
+
       {/* Live Hype Call Shockwave Alert */}
       <HypeCallToast call={unseenHypeCall} onDismiss={(id) => markHypeCallSeen(id)} />
 
-      {/* Top Navigation Bar (Three-Zone Contract, Compact <= 56px on Mobile) */}
-      <header className="sticky top-0 z-30 h-14 bg-[#0B0F1A]/90 backdrop-blur-md border-b border-white/[0.08]">
+      {/* Top Navigation Bar (Frosted Glass Header) */}
+      <header className="sticky top-0 z-30 h-14 bg-[#090E1C]/72 backdrop-blur-2xl border-b border-white/[0.1] shadow-[0_8px_32px_rgba(0,0,0,0.45),inset_0_-1px_0_rgba(255,255,255,0.04)]">
         <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
           <button
             type="button"
             onClick={() => setActiveTab('home')}
-            className="font-display text-xl font-extrabold tracking-tight text-white whitespace-nowrap shrink-0"
+            className="font-display text-xl font-extrabold tracking-tight text-white whitespace-nowrap shrink-0 flex items-center gap-2"
           >
-            STRIKR
+            <span className="w-2 h-2 rounded-sm bg-gradient-to-tr from-violet-500 to-sky-400" />
+            <span>STRIKR</span>
           </button>
 
           <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-slate-300">
@@ -328,6 +437,15 @@ function PlatformShell() {
               }`}
             >
               Feed
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('reels')}
+              className={`whitespace-nowrap shrink-0 hover:text-white transition-colors ${
+                activeTab === 'reels' ? 'text-white underline underline-offset-8 decoration-violet-500 decoration-2' : ''
+              }`}
+            >
+              Reels
             </button>
             <button
               type="button"
@@ -370,6 +488,19 @@ function PlatformShell() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab('reels')}
+              aria-label="Open Reels"
+              className={`lg:hidden min-h-[40px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                activeTab === 'reels'
+                  ? 'bg-violet-600 border-violet-500 text-white'
+                  : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/10 text-slate-200'
+              }`}
+            >
+              <Film className="w-4 h-4" />
+              <span>Reels</span>
+            </button>
             {isAdmin && (
               <button
                 type="button"
@@ -399,10 +530,10 @@ function PlatformShell() {
       </header>
 
       {/* Main Responsive Workspace */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Navigation & Identity Rail (Desktop) */}
         <aside className="hidden lg:block lg:col-span-3 space-y-4">
-          <div className="rounded-2xl bg-[#111625] border border-white/[0.08] p-4 space-y-4 sticky top-20">
+          <div className="glass-panel rounded-2xl p-4 space-y-4 sticky top-20">
             <button
               type="button"
               onClick={() => setActiveTab('profile')}
@@ -431,6 +562,15 @@ function PlatformShell() {
                 }`}
               >
                 <Home className="w-4 h-4 text-violet-400" /> Home Feed
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('reels')}
+                className={`w-full min-h-[42px] px-3 rounded-xl text-sm font-medium flex items-center gap-3 transition-colors ${
+                  activeTab === 'reels' ? 'bg-violet-600/20 text-white' : 'text-slate-300 hover:bg-white/5'
+                }`}
+              >
+                <Film className="w-4 h-4 text-rose-400" /> Reels
               </button>
               <button
                 type="button"
@@ -488,7 +628,7 @@ function PlatformShell() {
         </aside>
 
         {/* Primary Content Column */}
-        <main className={activeTab === 'messages' || activeTab === 'discover' || activeTab === 'admin' ? 'lg:col-span-9' : 'lg:col-span-9 xl:col-span-6'}>
+        <main className={activeTab === 'messages' || activeTab === 'discover' || activeTab === 'admin' || activeTab === 'reels' ? 'lg:col-span-9' : 'lg:col-span-9 xl:col-span-6'}>
           {activeTab === 'home' && (
             <FeedView
               posts={posts}
@@ -496,6 +636,7 @@ function PlatformShell() {
               actorName={actorName}
               actorHandle={actorHandle}
               actorAvatar={actorAvatar}
+              actorRole={actorRole}
               isAdmin={isAdmin}
               userReactions={userReactions}
               followingKeys={followingKeys}
@@ -504,6 +645,48 @@ function PlatformShell() {
               onOpenCreate={() => setCreateOpen(true)}
               playersByUid={playersByUid}
               teamsById={teamsById}
+              conversations={conversations}
+              players={players}
+              teams={teams}
+              myPlayerProfile={myPlayerProfile}
+              myTeam={myTeam}
+              friendships={friendships}
+              focusedPostId={focusedPostId}
+              onClearFocusedPost={() => setFocusedPostId(null)}
+              onOpenReelsTab={() => {
+                setFocusedReelId(null);
+                setActiveTab('reels');
+              }}
+              onOpenDiscoverNearby={() => {
+                setDiscoverNearbyMode(true);
+                setActiveTab('discover');
+              }}
+            />
+          )}
+
+          {activeTab === 'reels' && (
+            <ReelsView
+              posts={posts}
+              currentUid={firebaseUser.uid}
+              actorName={actorName}
+              actorHandle={actorHandle}
+              actorAvatar={actorAvatar}
+              actorRole={actorRole}
+              userReactions={userReactions}
+              followingKeys={followingKeys}
+              savedPostIds={savedPostIds}
+              conversations={conversations}
+              playersByUid={playersByUid}
+              teams={teams}
+              focusedReelId={focusedReelId}
+              extraFocusedReel={extraFocusedReel}
+              onClearFocusedReel={() => {
+                setFocusedReelId(null);
+                setExtraFocusedReel(null);
+              }}
+              onOpenAuthor={handleOpenAuthor}
+              onOpenCreate={() => setCreateOpen(true)}
+              onBack={goBackTab}
             />
           )}
 
@@ -519,6 +702,9 @@ function PlatformShell() {
               teams={teams}
               gameOptions={gameOptions}
               followingKeys={followingKeys}
+              friendships={friendships}
+              initialSortNearby={discoverNearbyMode}
+              onClearInitialNearby={() => setDiscoverNearbyMode(false)}
               onSelectPlayer={(p) => {
                 recordProfileView(p.uid);
                 setViewedProfile({ mode: 'player', player: p });
@@ -526,6 +712,7 @@ function PlatformShell() {
               onSelectTeam={(t) => setViewedProfile({ mode: 'team', team: t })}
               onMessageUser={handleMessageUser}
               onHypeCall={(target) => setHypeModalTarget(target)}
+              onBack={goBackTab}
             />
           )}
 
@@ -534,43 +721,58 @@ function PlatformShell() {
               currentUid={firebaseUser.uid}
               myName={actorName}
               myAvatar={actorAvatar}
-              myRole={userAccount.accountType === 'manager' ? 'Team Manager' : myPlayerProfile?.preferredRole || 'Player'}
+              myRole={actorRole}
               conversations={conversations}
               activeConvId={activeConvId}
               onSelectConv={setActiveConvId}
               playersByUid={playersByUid}
               teams={teams}
+              onOpenSharedPost={handleOpenSharedPost}
+              onBack={goBackTab}
             />
           )}
 
           {activeTab === 'profile' && (
             <ProfileView
+              key={userAccount.accountType === 'manager' ? myTeam?.teamId || 'my-team' : myPlayerProfile?.uid || 'my-player'}
               mode={userAccount.accountType === 'manager' ? 'team' : 'player'}
               player={myPlayerProfile}
               team={myTeam}
               currentUid={firebaseUser.uid}
               actorName={actorName}
+              actorHandle={actorHandle}
               actorAvatar={actorAvatar}
+              actorRole={actorRole}
+              isAdmin={isAdmin}
               myPlayerProfile={myPlayerProfile}
               myTeam={myTeam}
               followingKeys={followingKeys}
+              friendships={friendships}
               userReactions={userReactions}
+              savedPostIds={savedPostIds}
+              posts={posts}
+              conversations={conversations}
+              playersByUid={playersByUid}
+              teams={teams}
               recruitmentItems={recruitmentItems}
               gameOptions={gameOptions}
               isOwnProfile={true}
+              onOpenAuthor={handleOpenAuthor}
               onMessageUser={handleMessageUser}
-              onHypeCall={(target) => setHypeModalTarget(target)}
               onOpenCreate={() => setCreateOpen(true)}
+              onBack={goBackTab}
             />
           )}
 
-          {activeTab === 'admin' && isAdmin && <AdminDashboard adminUid={firebaseUser.uid} />}
+          {activeTab === 'admin' && isAdmin && (
+            <AdminDashboard adminUid={firebaseUser.uid} onBack={goBackTab} />
+          )}
         </main>
 
         {/* Right Contextual Rail on Home & Profile (Desktop XL) */}
         {(activeTab === 'home' || activeTab === 'profile') && (
           <aside className="hidden xl:block xl:col-span-3 space-y-4">
-            <div className="rounded-2xl bg-[#111625] border border-white/[0.08] p-4 space-y-2.5">
+            <div className="glass-panel rounded-2xl p-4 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-rose-400 flex items-center gap-1.5">
                   <Flame className="w-4 h-4" /> Daily Hype Calls
@@ -582,7 +784,7 @@ function PlatformShell() {
               </p>
             </div>
 
-            <div className="rounded-2xl bg-[#111625] border border-white/[0.08] p-4 space-y-3">
+            <div className="glass-panel rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-sm font-bold text-white">Actively Recruiting</h3>
                 <button
@@ -626,7 +828,7 @@ function PlatformShell() {
       {/* Mobile 5-Section Bottom Navigation Bar */}
       <nav
         aria-label="Primary Mobile Navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 pb-safe bg-[#0B0F1A]/95 backdrop-blur-md border-t border-white/10 grid grid-cols-5 items-center"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 pb-safe bg-[#090E1C]/78 backdrop-blur-2xl border-t border-white/[0.1] shadow-[0_-8px_32px_rgba(0,0,0,0.5)] grid grid-cols-5 items-center"
       >
         <button
           type="button"
@@ -704,6 +906,10 @@ function PlatformShell() {
         open={notifOpen}
         onClose={() => setNotifOpen(false)}
         notifications={notifications}
+        friendships={friendships}
+        currentUid={firebaseUser.uid}
+        actorName={actorName}
+        actorAvatar={actorAvatar}
         userAccount={userAccount}
         onNavigateTarget={handleNavigateNotification}
       />
@@ -727,28 +933,107 @@ function PlatformShell() {
         }}
       />
 
+      {inspectedPost && (() => {
+        const livePost =
+          posts.find((p) => p.postId === inspectedPost.postId) || inspectedPost;
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm overflow-y-auto p-4 sm:p-6 flex items-start justify-center"
+            onClick={() => setInspectedPost(null)}
+          >
+            <div
+              className="w-full max-w-2xl my-6 space-y-3"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="glass-surface rounded-2xl px-3.5 py-2.5 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setInspectedPost(null)}
+                  className="glass-control min-h-[36px] px-3 rounded-xl text-xs font-semibold text-white flex items-center gap-1.5"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  Back
+                </button>
+                <span className="font-display text-sm font-bold text-white">
+                  Shared Post
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setInspectedPost(null)}
+                  aria-label="Close shared post"
+                  className="glass-control min-h-[36px] min-w-[36px] rounded-xl text-slate-300 hover:text-white flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <PostCard
+                post={livePost}
+                currentUid={firebaseUser.uid}
+                actorName={actorName}
+                actorHandle={actorHandle}
+                actorAvatar={actorAvatar}
+                isAdmin={isAdmin}
+                userReactions={userReactions}
+                followingKeys={followingKeys}
+                savedPostIds={savedPostIds}
+                commentsOpen={inspectedCommentsOpen}
+                highlighted={true}
+                onToggleComments={() => setInspectedCommentsOpen((v) => !v)}
+                onOpenAuthor={(authorType, authorUid, teamId) => {
+                  setInspectedPost(null);
+                  handleOpenAuthor(authorType, authorUid, teamId);
+                }}
+                onShare={(p) => setInspectedSharePost(p)}
+              />
+            </div>
+          </div>
+        );
+      })()}
+
+      <ShareModal
+        post={inspectedSharePost}
+        currentUid={firebaseUser.uid}
+        actorName={actorName}
+        actorAvatar={actorAvatar}
+        actorRole={actorRole}
+        conversations={conversations}
+        playersByUid={playersByUid}
+        teams={teams}
+        onClose={() => setInspectedSharePost(null)}
+      />
+
       {viewedProfile && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm overflow-y-auto p-4 sm:p-6">
-          <div className="max-w-3xl mx-auto my-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md overflow-y-auto p-4 sm:p-6"
+          onClick={() => setViewedProfile(null)}
+        >
+          <div className="max-w-3xl mx-auto my-4" onClick={(e) => e.stopPropagation()}>
             <ProfileView
+              key={viewedProfile.mode === 'player' ? viewedProfile.player.uid : viewedProfile.team.teamId}
               mode={viewedProfile.mode}
               player={viewedProfile.mode === 'player' ? viewedProfile.player : null}
               team={viewedProfile.mode === 'team' ? viewedProfile.team : null}
               currentUid={firebaseUser.uid}
               actorName={actorName}
+              actorHandle={actorHandle}
               actorAvatar={actorAvatar}
+              actorRole={actorRole}
+              isAdmin={isAdmin}
               myPlayerProfile={myPlayerProfile}
               myTeam={myTeam}
               followingKeys={followingKeys}
+              friendships={friendships}
               userReactions={userReactions}
+              savedPostIds={savedPostIds}
+              posts={posts}
+              conversations={conversations}
+              playersByUid={playersByUid}
+              teams={teams}
               recruitmentItems={recruitmentItems}
               gameOptions={gameOptions}
               isOwnProfile={false}
+              onOpenAuthor={handleOpenAuthor}
               onMessageUser={handleMessageUser}
-              onHypeCall={(target) => {
-                setViewedProfile(null);
-                setHypeModalTarget(target);
-              }}
               onOpenCreate={() => setCreateOpen(true)}
               onCloseModal={() => setViewedProfile(null)}
             />

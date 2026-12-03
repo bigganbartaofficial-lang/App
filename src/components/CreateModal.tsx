@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Film, Image as ImageIcon, Megaphone, Send, Trophy, Upload, X } from 'lucide-react';
+import { ArrowLeft, Film, Image as ImageIcon, Megaphone, Send, Trophy, Upload, X } from 'lucide-react';
 import {
   DEFAULT_GAMES,
   ESPORTS_REGIONS,
@@ -10,6 +10,7 @@ import {
 } from '../types/esports';
 import { createPost } from '../lib/esportsService';
 import { uploadMediaFile } from '../lib/upload';
+import { SmartVideo } from './SmartVideo';
 
 interface CreateModalProps {
   open: boolean;
@@ -117,10 +118,19 @@ export const CreateModal: React.FC<CreateModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
-      <div className="w-full max-w-xl rounded-t-3xl sm:rounded-2xl bg-[#111625] border border-white/10 p-5 sm:p-6 space-y-5 max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4">
+      <div className="w-full max-w-xl rounded-t-3xl sm:rounded-2xl glass-modal p-5 sm:p-6 space-y-5 max-h-[90vh] overflow-y-auto shadow-2xl">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Go back"
+              className="glass-control min-h-[36px] px-2.5 rounded-xl text-xs font-semibold text-slate-100 inline-flex items-center gap-1"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-violet-300" />
+              <span>Back</span>
+            </button>
             {postKind === 'reel' || postKind === 'video' ? (
               <Film className="w-5 h-5 text-violet-400" />
             ) : postKind === 'recruitment' ? (
@@ -136,20 +146,20 @@ export const CreateModal: React.FC<CreateModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-white/5"
+            className="glass-control min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-300 hover:text-white"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {myTeam && playerProfile && (
-            <div className="flex items-center gap-2 p-1 rounded-xl bg-[#0B0F1A] border border-white/10">
+            <div className="flex items-center gap-2 p-1 rounded-xl glass-surface">
               <button
                 type="button"
                 onClick={() => setPublishAs('player')}
                 className={`flex-1 min-h-[38px] rounded-lg text-xs font-semibold transition-colors ${
-                  publishAs === 'player' ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'
+                  publishAs === 'player' ? 'bg-violet-600 text-white' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 Post as {playerProfile.ign}
@@ -158,7 +168,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                 type="button"
                 onClick={() => setPublishAs('team')}
                 className={`flex-1 min-h-[38px] rounded-lg text-xs font-semibold transition-colors ${
-                  publishAs === 'team' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+                  publishAs === 'team' ? 'bg-sky-600 text-white' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 Post as {myTeam.teamName}
@@ -174,8 +184,8 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                 onClick={() => setPostKind(k.key)}
                 className={`min-h-[36px] px-3 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
                   postKind === k.key
-                    ? 'bg-violet-600 text-white'
-                    : 'bg-[#0B0F1A] text-slate-300 border border-white/10 hover:border-white/25'
+                    ? 'bg-violet-600 text-white shadow-[0_6px_18px_-6px_rgba(124,58,237,0.65)]'
+                    : 'glass-control text-slate-300 hover:text-white'
                 }`}
               >
                 {k.label}
@@ -269,7 +279,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
             {mediaUrl && (
               <div className="relative rounded-xl overflow-hidden border border-white/10 bg-black">
                 {mediaType === 'video' ? (
-                  <video src={mediaUrl} controls className="w-full max-h-60 object-contain" />
+                  <SmartVideo src={mediaUrl} controls className="w-full max-h-60 object-contain" />
                 ) : (
                   <img src={mediaUrl} alt="Preview" referrerPolicy="no-referrer" className="w-full max-h-60 object-cover" />
                 )}

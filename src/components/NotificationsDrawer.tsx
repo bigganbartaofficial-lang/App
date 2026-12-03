@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Bell, CheckCheck, Settings, X } from 'lucide-react';
-import { NotificationItem, UserAccount } from '../types/esports';
+import { ArrowLeft, Bell, Check, CheckCheck, Settings, UserPlus, X } from 'lucide-react';
+import { Friendship, NotificationItem, UserAccount } from '../types/esports';
 import {
   formatRelativeTime,
   markNotificationRead,
+  respondToFriendRequest,
   updateNotificationSettings,
 } from '../lib/esportsService';
 import { MediaAvatar } from './MediaAvatar';
@@ -12,6 +13,10 @@ interface NotificationsDrawerProps {
   open: boolean;
   onClose: () => void;
   notifications: NotificationItem[];
+  friendships: Friendship[];
+  currentUid: string;
+  actorName: string;
+  actorAvatar?: string;
   userAccount: UserAccount | null;
   onNavigateTarget: (notif: NotificationItem) => void;
 }
@@ -20,10 +25,15 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
   open,
   onClose,
   notifications,
+  friendships,
+  currentUid,
+  actorName,
+  actorAvatar,
   userAccount,
   onNavigateTarget,
 }) => {
   const [showSettings, setShowSettings] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   if (!open) return null;
 
@@ -45,25 +55,61 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
     });
   };
 
+  const handleFriendDecision = async (
+    e: React.MouseEvent,
+    notif: NotificationItem,
+    friendship: Friendship,
+    decision: 'accepted' | 'declined'
+  ) => {
+    e.stopPropagation();
+    if (busyId) return;
+    setBusyId(friendship.friendshipId);
+    try {
+      await respondToFriendRequest({
+        friendship,
+        decision,
+        responderName: actorName,
+        responderAvatar: actorAvatar,
+      });
+      if (!notif.read) {
+        await markNotificationRead(notif.notifId);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex justify-end">
-      <div className="w-full max-w-md bg-[#111625] border-l border-white/10 h-full flex flex-col">
-        <div className="p-4 border-b border-white/10 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Bell className="w-5 h-5 text-violet-400" />
-            <h2 className="font-display text-lg font-bold text-white">Notifications</h2>
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex justify-end" onClick={onClose}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md glass-modal border-l border-white/15 h-full flex flex-col"
+      >
+        <div className="p-4 border-b border-white/10 flex items-center justify-between gap-3 bg-white/[0.02]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => (showSettings ? setShowSettings(false) : onClose())}
+              aria-label={showSettings ? 'Back to notifications' : 'Back'}
+              className="glass-control min-h-[36px] px-2.5 rounded-xl text-xs font-semibold text-slate-100 inline-flex items-center gap-1 shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-violet-300" />
+              <span>Back</span>
+            </button>
+            <Bell className="w-4 h-4 text-violet-400 shrink-0" />
+            <h2 className="font-display text-base font-bold text-white truncate">Notifications</h2>
             {unread.length > 0 && (
-              <span className="font-mono text-xs text-violet-400 font-semibold">
-                {unread.length} unread
+              <span className="font-mono text-xs text-violet-400 font-semibold tabular-nums shrink-0">
+                {unread.length}
               </span>
             )}
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setShowSettings((v) => !v)}
               aria-label="Notification settings"
-              className="min-h-[38px] min-w-[38px] rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300"
+              className="glass-control min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-300"
             >
               <Settings className="w-4 h-4" />
             </button>
@@ -71,19 +117,19 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close notifications"
-              className="min-h-[38px] min-w-[38px] rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300"
+              className="glass-control min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-300"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
         {showSettings && userAccount ? (
-          <div className="p-4 space-y-3 border-b border-white/10 bg-[#0B0F1A]">
+          <div className="p-4 space-y-3 border-b border-white/10 glass-surface">
             <p className="text-xs font-semibold text-white uppercase tracking-wider">Notification Preferences</p>
             {(
               [
-                { key: 'notifyFollowers', label: 'New Followers' },
+                { key: 'notifyFollowers', label: 'New Followers & Friends' },
                 { key: 'notifyHype', label: 'Hype Reactions & Hype Calls' },
                 { key: 'notifyMessages', label: 'Direct Messages' },
                 { key: 'notifyRecruitment', label: 'Recruitment & Team Invites' },
@@ -122,33 +168,92 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
             <div className="p-8 text-center space-y-2">
               <p className="font-display text-base font-semibold text-white">All caught up</p>
               <p className="text-xs text-slate-400">
-                Followers, Hype Calls, comments, messages, and recruitment alerts appear here.
+                Friend requests, followers, Hype Calls, comments, messages, and recruitment alerts appear here.
               </p>
             </div>
           ) : (
-            notifications.map((n) => (
-              <button
-                key={n.notifId}
-                type="button"
-                onClick={async () => {
-                  if (!n.read) await markNotificationRead(n.notifId);
-                  onNavigateTarget(n);
-                  onClose();
-                }}
-                className={`w-full p-4 flex items-start gap-3 text-left transition-colors ${
-                  n.read ? 'hover:bg-white/[0.03]' : 'bg-violet-600/10 hover:bg-violet-600/15'
-                }`}
-              >
-                <MediaAvatar src={n.actorAvatar} alt={n.actorName} size="sm" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-violet-300">{n.title}</span>
-                    <span className="text-[11px] text-slate-500">{formatRelativeTime(n.createdAt)}</span>
+            notifications.map((n) => {
+              const friendship =
+                n.type === 'friend_request' && n.targetId
+                  ? friendships.find((f) => f.friendshipId === n.targetId)
+                  : undefined;
+              const canRespondFriend =
+                Boolean(friendship) &&
+                friendship?.status === 'pending' &&
+                friendship?.recipientUid === currentUid;
+              const isBusy = Boolean(friendship && busyId === friendship.friendshipId);
+
+              return (
+                <div
+                  key={n.notifId}
+                  onClick={async () => {
+                    if (!n.read) await markNotificationRead(n.notifId);
+                    onNavigateTarget(n);
+                    onClose();
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={async (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      if (!n.read) await markNotificationRead(n.notifId);
+                      onNavigateTarget(n);
+                      onClose();
+                    }
+                  }}
+                  className={`w-full p-4 flex items-start gap-3 text-left transition-colors cursor-pointer ${
+                    n.read ? 'hover:bg-white/[0.03]' : 'bg-violet-600/10 hover:bg-violet-600/15'
+                  }`}
+                >
+                  <MediaAvatar src={n.actorAvatar} alt={n.actorName} size="sm" />
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-violet-300 flex items-center gap-1.5">
+                          {n.type === 'friend_request' && <UserPlus className="w-3.5 h-3.5 text-emerald-400" />}
+                          {n.title}
+                        </span>
+                        <span className="text-[11px] text-slate-500">{formatRelativeTime(n.createdAt)}</span>
+                      </div>
+                      <p className="text-sm text-slate-200 mt-0.5 line-clamp-2">{n.body}</p>
+                    </div>
+
+                    {n.type === 'friend_request' && friendship && (
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        {canRespondFriend ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={(e) => handleFriendDecision(e, n, friendship, 'accepted')}
+                              className="min-h-[34px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-semibold text-white inline-flex items-center gap-1"
+                            >
+                              <Check className="w-3.5 h-3.5" /> Accept Friend
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={(e) => handleFriendDecision(e, n, friendship, 'declined')}
+                              className="min-h-[34px] px-3 rounded-lg bg-white/[0.06] hover:bg-white/10 border border-white/10 disabled:opacity-50 text-xs font-medium text-slate-300"
+                            >
+                              Decline (Keep Follower)
+                            </button>
+                          </>
+                        ) : friendship.status === 'accepted' ? (
+                          <span className="text-xs font-semibold text-emerald-400">
+                            ✓ Friends
+                          </span>
+                        ) : friendship.status === 'declined' ? (
+                          <span className="text-xs text-slate-400">
+                            Declined · Kept as follower
+                          </span>
+                        ) : null}
+                      </div>
+                    )}
                   </div>
-                  <p className="text-sm text-slate-200 mt-0.5 line-clamp-2">{n.body}</p>
                 </div>
-              </button>
-            ))
+              );
+            })
           )}
         </div>
       </div>
